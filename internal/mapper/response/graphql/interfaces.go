@@ -1,0 +1,147 @@
+package graphql
+
+import (
+	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/model"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
+)
+
+type AuthGraphqlMapper interface {
+	ToGraphqlResponseLogin(res *pb.ApiResponseLogin) *model.APIResponseLogin
+	ToGraphqlResponseRegister(res *pb.ApiResponseRegister) *model.APIResponseRegister
+	ToGraphqlResponseRefreshToken(res *pb.ApiResponseRefreshToken) *model.APIResponseRefreshToken
+	ToGraphqlResponseGetMe(res *pb.ApiResponseGetMe) *model.APIResponseGetMe
+}
+
+type UserGraphqlMapper interface {
+	ToGraphqlResponseUser(res *pb.ApiResponseUser) *model.APIResponseUserResponse
+	ToGraphqlResponseUserDeleteAt(res *pb.ApiResponseUserDeleteAt) *model.APIResponseUserResponseDeleteAt
+	ToGraphqlResponseUsers(res *pb.ApiResponsesUser) *model.APIResponsesUser
+	ToGraphqlResponseUserDelete(res *pb.ApiResponseUserDelete) *model.APIResponseUserDelete
+	ToGraphqlResponseUserAll(res *pb.ApiResponseUserAll) *model.APIResponseUserAll
+	ToGraphqlResponsePaginationUser(res *pb.ApiResponsePaginationUser) *model.APIResponsePaginationUser
+	ToGraphqlResponsePaginationUserDeleteAt(res *pb.ApiResponsePaginationUserDeleteAt) *model.APIResponsePaginationUserDeleteAt
+}
+
+type RoleGraphqlMapper interface {
+	ToGraphqlResponseRole(res *pb.ApiResponseRole) *model.APIResponseRole
+	ToGraphqlResponseRoleDeleteAt(res *pb.ApiResponseRoleDeleteAt) *model.APIResponseRoleDeleteAt
+	ToGraphqlResponsesRole(res *pb.ApiResponsesRole) *model.APIResponsesRole
+	ToGraphqlResponseDelete(res *pb.ApiResponseRoleDelete) *model.APIResponseRoleDelete
+	ToGraphqlResponseAll(res *pb.ApiResponseRoleAll) *model.APIResponseRoleAll
+	ToGraphqlResponsePaginationRole(res *pb.ApiResponsePaginationRole) *model.APIResponsePaginationRole
+	ToGraphqlResponsePaginationRoleDeleteAt(res *pb.ApiResponsePaginationRoleDeleteAt) *model.APIResponsePaginationRoleDeleteAt
+}
+
+type CardGraphqlMapper interface {
+	ToGraphqlResponsePaginationCard(res *pb.ApiResponsePaginationCard) *model.APIResponsePaginationCard
+	ToGraphqlResponseCard(res *pb.ApiResponseCard) *model.APIResponseCard
+	ToGraphqlResponseAll(res *pb.ApiResponseCardAll) *model.APIResponseCardAll
+	ToGraphqlResponseDelete(res *pb.ApiResponseCardDelete) *model.APIResponseCardDelete
+	ToGraphqlResponseCardDeleteAt(res *pb.ApiResponseCardDeleteAt) *model.APIResponseCardDeleteAt
+	ToGraphqlResponsePaginationCardDeleteAt(res *pb.ApiResponsePaginationCardDeleteAt) *model.APIResponsePaginationCardDeleteAt
+	ToGraphqlDashboardCard(res *pb.ApiResponseDashboardCard) *model.APIResponseDashboardCard
+	ToGraphqlDashboardCardCardNumber(res *pb.ApiResponseDashboardCardNumber) *model.APIResponseDashboardCardNumber
+	ToGraphqlMonthlyBalances(res *pb.ApiResponseMonthlyBalance) *model.APIResponseMonthlyBalance
+	ToGraphqlYearlyBalances(res *pb.ApiResponseYearlyBalance) *model.APIResponseYearlyBalance
+	ToGraphqlMonthlyAmounts(res *pb.ApiResponseMonthlyAmount) *model.APIResponseMonthlyAmount
+	ToGraphqlYearlyAmounts(res *pb.ApiResponseYearlyAmount) *model.APIResponseYearlyAmount
+}
+
+type MerchantGraphqlMapper interface {
+	ToGraphqlResponseMerchant(res *pb.ApiResponseMerchant) *model.APIResponseMerchant
+	ToGraphqlResponsesMerchant(res *pb.ApiResponsesMerchant) *model.APIResponsesMerchant
+	ToGraphqlResponsePaginationMerchant(res *pb.ApiResponsePaginationMerchant) *model.APIResponseMerchantPagination
+	ToGraphqlResponseMerchantDeleteAt(res *pb.ApiResponseMerchantDeleteAt) *model.APIResponseMerchantDeleteAt
+	ToGraphqlResponsePaginationMerchantDeleteAt(res *pb.ApiResponsePaginationMerchantDeleteAt) *model.APIResponseMerchantDeleteAtPagination
+	ToGraphqlResponsePaginationTransaction(res *pb.ApiResponsePaginationMerchantTransaction) *model.APIResponseMerchantTransactionPagination
+	ToGraphqlMonthlyPaymentMethods(res *pb.ApiResponseMerchantMonthlyPaymentMethod) *model.APIResponseMerchantMonthlyPaymentMethod
+	ToGraphqlYearlyPaymentMethods(res *pb.ApiResponseMerchantYearlyPaymentMethod) *model.APIResponseMerchantYearlyPaymentMethod
+	ToGraphqlMonthlyAmounts(res *pb.ApiResponseMerchantMonthlyAmount) *model.APIResponseMerchantMonthlyAmount
+	ToGraphqlYearlyAmounts(res *pb.ApiResponseMerchantYearlyAmount) *model.APIResponseMerchantYearlyAmount
+	ToGraphqlMonthlyTotalAmounts(res *pb.ApiResponseMerchantMonthlyTotalAmount) *model.APIResponseMerchantMonthlyTotalAmount
+	ToGraphqlYearlyTotalAmounts(res *pb.ApiResponseMerchantYearlyTotalAmount) *model.APIResponseMerchantYearlyTotalAmount
+	ToGraphqlMerchantDeleteAll(res *pb.ApiResponseMerchantDelete) *model.APIResponseMerchantDelete
+	ToGraphqlMerchantAll(res *pb.ApiResponseMerchantAll) *model.APIResponseMerchantAll
+}
+
+type SaldoGraphqMapper interface {
+	ToGraphqlResponseSaldo(res *pb.ApiResponseSaldo) *model.APIResponseSaldoResponse
+	ToGraphqlResponsesSaldo(res *pb.ApiResponsesSaldo) *model.APIResponsesSaldo
+	ToGraphqlResponseSaldoDeleteAt(res *pb.ApiResponseSaldoDeleteAt) *model.APIResponseSaldoResponseDeleteAt
+
+	ToGraphqlResponsePaginationSaldo(res *pb.ApiResponsePaginationSaldo) *model.APIResponsePaginationSaldo
+	ToGraphqlResponsePaginationSaldoDeleteAt(res *pb.ApiResponsePaginationSaldoDeleteAt) *model.APIResponsePaginationSaldoDeleteAt
+	ToGraphqlResponseDelete(res *pb.ApiResponseSaldoDelete) *model.APIResponseSaldoDelete
+	ToGraphqlResponseAll(res *pb.ApiResponseSaldoAll) *model.APIResponseSaldoAll
+	ToGraphqlResponseMonthTotalSaldo(res *pb.ApiResponseMonthTotalSaldo) *model.APIResponseMonthTotalSaldo
+	ToGraphqlResponseYearTotalSaldo(res *pb.ApiResponseYearTotalSaldo) *model.APIResponseYearTotalSaldo
+	ToGraphqlResponseMonthSaldoBalances(res *pb.ApiResponseMonthSaldoBalances) *model.APIResponseMonthSaldoBalances
+	ToGraphqlResponseYearBalance(res *pb.ApiResponseYearSaldoBalances) *model.APIResponseYearSaldoBalances
+}
+
+type TopupGraphqlMapper interface {
+	ToGraphqlResponseTopup(res *pb.ApiResponseTopup) *model.APIResponseTopup
+	ToGraphqlResponseTopupDeleteAt(res *pb.ApiResponseTopupDeleteAt) *model.APIResponseTopupDeleteAt
+	ToGraphqlTopupAll(res *pb.ApiResponseTopupAll) *model.APIResponseTopupAll
+	ToGraphqlTopupDelete(res *pb.ApiResponseTopupDelete) *model.APIResponseTopupDelete
+	ToGraphqlResponsePaginationTopup(res *pb.ApiResponsePaginationTopup) *model.APIResponsePaginationTopup
+	ToGraphqlResponsePaginationTopupDeleteAt(res *pb.ApiResponsePaginationTopupDeleteAt) *model.APIResponsePaginationTopupDeleteAt
+	ToGraphqlResponseTopupMonthStatusSuccess(res *pb.ApiResponseTopupMonthStatusSuccess) *model.APIResponseTopupMonthStatusSuccess
+	ToGraphqlResponseTopupYearStatusSuccess(res *pb.ApiResponseTopupYearStatusSuccess) *model.APIResponseTopupYearStatusSuccess
+	ToGraphqlResponseTopupMonthStatusFailed(res *pb.ApiResponseTopupMonthStatusFailed) *model.APIResponseTopupMonthStatusFailed
+	ToGraphqlResponseTopupYearStatusFailed(res *pb.ApiResponseTopupYearStatusFailed) *model.APIResponseTopupYearStatusFailed
+	ToGraphqlResponseTopupMonthMethod(res *pb.ApiResponseTopupMonthMethod) *model.APIResponseTopupMonthMethod
+	ToGraphqlResponseTopupYearMethod(res *pb.ApiResponseTopupYearMethod) *model.APIResponseTopupYearMethod
+	ToGraphqlResponseTopupMonthAmount(res *pb.ApiResponseTopupMonthAmount) *model.APIResponseTopupMonthAmount
+	ToGraphqlResponseTopupYearAmount(res *pb.ApiResponseTopupYearAmount) *model.APIResponseTopupYearAmount
+}
+
+type TransactionGraphqlMapper interface {
+	ToGraphqlResponseTransactionMonthStatusSuccess(res *pb.ApiResponseTransactionMonthStatusSuccess) *model.APIResponseTransactionMonthStatusSuccess
+	ToGraphqlResponseTransactionYearStatusSuccess(res *pb.ApiResponseTransactionYearStatusSuccess) *model.APIResponseTransactionYearStatusSuccess
+	ToGraphqlResponseTransactionMonthStatusFailed(res *pb.ApiResponseTransactionMonthStatusFailed) *model.APIResponseTransactionMonthStatusFailed
+	ToGraphqlResponseTransactionYearStatusFailed(res *pb.ApiResponseTransactionYearStatusFailed) *model.APIResponseTransactionYearStatusFailed
+	ToGraphqlResponseTransactionMonthMethod(res *pb.ApiResponseTransactionMonthMethod) *model.APIResponseTransactionMonthMethod
+	ToGraphqlResponseTransactionYearMethod(res *pb.ApiResponseTransactionYearMethod) *model.APIResponseTransactionYearMethod
+	ToGraphqlResponseTransactionMonthAmount(res *pb.ApiResponseTransactionMonthAmount) *model.APIResponseTransactionMonthAmount
+	ToGraphqlResponseTransactionYearAmount(res *pb.ApiResponseTransactionYearAmount) *model.APIResponseTransactionYearAmount
+	ToGraphqlTransactionAll(res *pb.ApiResponseTransactionAll) *model.APIResponseTransactionAll
+	ToGraphqlTransactionDelete(res *pb.ApiResponseTransactionDelete) *model.APIResponseTransactionDelete
+	ToGraphqlPaginationTransaction(res *pb.ApiResponsePaginationTransaction) *model.APIResponsePaginationTransaction
+	ToGraphqlPaginationTransactionDeleteAt(res *pb.ApiResponsePaginationTransactionDeleteAt) *model.APIResponsePaginationTransactionDeleteAt
+	ToGraphqlResponseTransaction(res *pb.ApiResponseTransaction) *model.APIResponseTransaction
+	ToGraphqlResponseTransactions(res *pb.ApiResponseTransactions) *model.APIResponseTransactions
+	ToGraphqlResponseTransactionDeleteAt(res *pb.ApiResponseTransactionDeleteAt) *model.APIResponseTransactionDeleteAt
+}
+
+type TransferGraphqlMapper interface {
+	ToGraphqlTransferAll(res *pb.ApiResponseTransferAll) *model.APIResponseTransferAll
+	ToGraphqlTransferDelete(res *pb.ApiResponseTransferDelete) *model.APIResponseTransferDelete
+	ToGraphqlResponseTransfer(res *pb.ApiResponseTransfer) *model.APIResponseTransfer
+	ToGraphqlResponseTransfers(res *pb.ApiResponseTransfers) *model.APIResponseTransfers
+	ToGraphqlResponseTransferDeleteAt(res *pb.ApiResponseTransferDeleteAt) *model.APIResponseTransferDeleteAt
+	ToGraphqlResponsePaginationTransfer(res *pb.ApiResponsePaginationTransfer) *model.APIResponsePaginationTransfer
+	ToGraphqlResponsePaginationTransferDeleteAt(res *pb.ApiResponsePaginationTransferDeleteAt) *model.APIResponsePaginationTransferDeleteAt
+	ToGraphqlResponseTransferMonthAmount(res *pb.ApiResponseTransferMonthAmount) *model.APIResponseTransferMonthAmount
+	ToGraphqlResponseTransferYearAmount(res *pb.ApiResponseTransferYearAmount) *model.APIResponseTransferYearAmount
+	ToGraphqlResponseTransferMonthStatusSuccess(res *pb.ApiResponseTransferMonthStatusSuccess) *model.APIResponseTransferMonthStatusSuccess
+	ToGraphqlResponseTransferYearStatusSuccess(res *pb.ApiResponseTransferYearStatusSuccess) *model.APIResponseTransferYearStatusSuccess
+	ToGraphqlResponseTransferMonthStatusFailed(res *pb.ApiResponseTransferMonthStatusFailed) *model.APIResponseTransferMonthStatusFailed
+	ToGraphqlResponseTransferYearStatusFailed(res *pb.ApiResponseTransferYearStatusFailed) *model.APIResponseTransferYearStatusFailed
+}
+
+type WithdrawGraphqlMapper interface {
+	ToGraphqlWithdrawAll(res *pb.ApiResponseWithdrawAll) *model.APIResponseWithdrawAll
+	ToGraphqlWithdrawDelete(res *pb.ApiResponseWithdrawDelete) *model.APIResponseWithdrawDelete
+	ToGraphqlResponseWithdraw(res *pb.ApiResponseWithdraw) *model.APIResponseWithdraw
+	ToGraphqlResponseWithdraws(res *pb.ApiResponsesWithdraw) *model.APIResponsesWithdraw
+	ToGraphqlResponseWithdrawDeleteAt(res *pb.ApiResponseWithdrawDeleteAt) *model.APIResponseWithdrawDeleteAt
+	ToGraphqlResponsePaginationWithdraw(res *pb.ApiResponsePaginationWithdraw) *model.APIResponsePaginationWithdraw
+	ToGraphqlResponsePaginationWithdrawDeleteAt(res *pb.ApiResponsePaginationWithdrawDeleteAt) *model.APIResponsePaginationWithdrawDeleteAt
+	ToGraphqlResponseWithdrawMonthAmount(res *pb.ApiResponseWithdrawMonthAmount) *model.APIResponseWithdrawMonthAmount
+	ToGraphqlResponseWithdrawYearAmount(res *pb.ApiResponseWithdrawYearAmount) *model.APIResponseWithdrawYearAmount
+	ToGraphqlResponseWithdrawMonthStatusSuccess(res *pb.ApiResponseWithdrawMonthStatusSuccess) *model.APIResponseWithdrawMonthStatusSuccess
+	ToGraphqlResponseWithdrawYearStatusSuccess(res *pb.ApiResponseWithdrawYearStatusSuccess) *model.APIResponseWithdrawYearStatusSuccess
+	ToGraphqlResponseWithdrawMonthStatusFailed(res *pb.ApiResponseWithdrawMonthStatusFailed) *model.APIResponseWithdrawMonthStatusFailed
+	ToGraphqlResponseWithdrawYearStatusFailed(res *pb.ApiResponseWithdrawYearStatusFailed) *model.APIResponseWithdrawYearStatusFailed
+}
