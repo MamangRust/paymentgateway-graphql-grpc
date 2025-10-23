@@ -134,7 +134,7 @@ func (r *mutationResolver) RestoreAllTopup(ctx context.Context) (*model.APIRespo
 
 // DeleteAllTopupPermanent is the resolver for the deleteAllTopupPermanent field.
 func (r *mutationResolver) DeleteAllTopupPermanent(ctx context.Context) (*model.APIResponseTopupAll, error) {
-	res, err := r.TopupGraphql.TopupClient.RestoreAllTopup(ctx, &emptypb.Empty{})
+	res, err := r.TopupGraphql.TopupClient.DeleteAllTopupPermanent(ctx, &emptypb.Empty{})
 
 	if err != nil {
 		return nil, response.ToGraphqlErrorFromErrorResponse(err)

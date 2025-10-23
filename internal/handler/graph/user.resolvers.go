@@ -126,7 +126,7 @@ func (r *mutationResolver) RestoreAllUser(ctx context.Context) (*model.APIRespon
 
 // DeleteAllUserPermanent is the resolver for the deleteAllUserPermanent field.
 func (r *mutationResolver) DeleteAllUserPermanent(ctx context.Context) (*model.APIResponseUserAll, error) {
-	res, errResp := r.UserGraphql.UserClient.RestoreAllUser(ctx, &emptypb.Empty{})
+	res, errResp := r.UserGraphql.UserClient.DeleteAllUserPermanent(ctx, &emptypb.Empty{})
 	if errResp != nil {
 		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
 	}

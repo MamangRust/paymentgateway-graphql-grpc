@@ -11,6 +11,7 @@ import (
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/response"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/model"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
+	mycontext "github.com/MamangRust/paymentgateway-graphql-grpc/pkg/context"
 )
 
 // RegisterUser is the resolver for the registerUser field.
@@ -69,7 +70,21 @@ func (r *mutationResolver) RefreshToken(ctx context.Context, input model.Refresh
 
 // GetMe is the resolver for the getMe field.
 func (r *queryResolver) GetMe(ctx context.Context) (*model.APIResponseGetMe, error) {
-	panic(fmt.Errorf("not implemented: GetMe - getMe"))
+	uid, ok := mycontext.UserForContext(ctx)
+
+	if !ok || uid == 0 {
+		return nil, fmt.Errorf("unauthorized: user ID not found in request context")
+	}
+
+	res, err := r.AuthGraphql.AuthClient.GetMe(ctx, &pb.GetMeRequest{UserId: int32(uid)})
+
+	if err != nil {
+		return nil, response.ToGraphqlErrorFromErrorResponse(err)
+	}
+
+	so := r.AuthGraphql.Mapping.ToGraphqlResponseGetMe(res)
+
+	return so, nil
 }
 
 // Mutation returns MutationResolver implementation.
