@@ -7,693 +7,961 @@ package graph
 import (
 	"context"
 
-	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/response"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/requests"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/model"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
-	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors/topup_errors"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // CreateTopup is the resolver for the createTopup field.
 func (r *mutationResolver) CreateTopup(ctx context.Context, input model.CreateTopupInput) (*model.APIResponseTopup, error) {
-	request := &pb.CreateTopupRequest{
-		CardNumber:  input.CardNumber,
-		TopupAmount: int32(input.TopupAmount),
-		TopupMethod: input.TopupMethod,
-	}
+	return ResolverHandle(r.ResolverHandle, "CreateTopup", ctx, func(ctx context.Context) (*model.APIResponseTopup, error) {
+		request := requests.CreateTopupRequest{
+			CardNumber:  input.CardNumber,
+			TopupAmount: int(input.TopupAmount),
+			TopupMethod: input.TopupMethod,
+		}
 
-	res, err := r.TopupGraphql.TopupClient.CreateTopup(ctx, request)
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		reqPb := &pb.CreateTopupRequest{
+			CardNumber:  request.CardNumber,
+			TopupAmount: int32(request.TopupAmount),
+			TopupMethod: request.TopupMethod,
+		}
 
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopup(res)
+		res, err := r.TopupGraphql.TopupClient.CreateTopup(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "CreateTopup")
+		}
 
-	return so, nil
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopup(res)
+		return so, nil
+	})
 }
 
 // UpdateTopup is the resolver for the updateTopup field.
 func (r *mutationResolver) UpdateTopup(ctx context.Context, input model.UpdateTopupInput) (*model.APIResponseTopup, error) {
-	id := int(input.TopupID)
+	return ResolverHandle(r.ResolverHandle, "UpdateTopup", ctx, func(ctx context.Context) (*model.APIResponseTopup, error) {
+		id := int(input.TopupID)
 
-	if id == 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidID
-	}
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: topup ID cannot be zero")
+		}
 
-	request := &pb.UpdateTopupRequest{
-		TopupId:     int32(id),
-		CardNumber:  *input.CardNumber,
-		TopupAmount: int32(*input.TopupAmount),
-		TopupMethod: *input.TopupMethod,
-	}
+		request := requests.UpdateTopupRequest{
+			TopupID:     &id,
+			CardNumber:  *input.CardNumber,
+			TopupAmount: int(*input.TopupAmount),
+			TopupMethod: *input.TopupMethod,
+		}
 
-	res, err := r.TopupGraphql.TopupClient.UpdateTopup(ctx, request)
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		reqPb := &pb.UpdateTopupRequest{
+			TopupId:     int32(*request.TopupID),
+			CardNumber:  request.CardNumber,
+			TopupAmount: int32(request.TopupAmount),
+			TopupMethod: request.TopupMethod,
+		}
 
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopup(res)
+		res, err := r.TopupGraphql.TopupClient.UpdateTopup(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "UpdateTopup")
+		}
 
-	return so, nil
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopup(res)
+
+		r.TopupGraphql.Cache.DeleteCachedTopupCache(ctx, id)
+
+		return so, nil
+	})
 }
 
 // TrashedTopup is the resolver for the trashedTopup field.
 func (r *mutationResolver) TrashedTopup(ctx context.Context, input model.FindByIDTopupInput) (*model.APIResponseTopupDeleteAt, error) {
-	id := int32(input.TopupID)
+	return ResolverHandle(r.ResolverHandle, "TrashedTopup", ctx, func(ctx context.Context) (*model.APIResponseTopupDeleteAt, error) {
+		id := int32(input.TopupID)
 
-	if id == 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidID
-	}
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: topup ID cannot be zero")
+		}
 
-	topup, err := r.TopupGraphql.TopupClient.TrashedTopup(ctx, &pb.FindByIdTopupRequest{
-		TopupId: id,
+		topup, err := r.TopupGraphql.TopupClient.TrashedTopup(ctx, &pb.FindByIdTopupRequest{
+			TopupId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "TrashedTopup")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupDeleteAt(topup)
+
+		r.TopupGraphql.Cache.DeleteCachedTopupCache(ctx, int(id))
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupDeleteAt(topup)
-
-	return so, nil
 }
 
 // RestoreTopup is the resolver for the restoreTopup field.
 func (r *mutationResolver) RestoreTopup(ctx context.Context, input model.FindByIDTopupInput) (*model.APIResponseTopupDeleteAt, error) {
-	id := int32(input.TopupID)
+	return ResolverHandle(r.ResolverHandle, "RestoreTopup", ctx, func(ctx context.Context) (*model.APIResponseTopupDeleteAt, error) {
+		id := int32(input.TopupID)
 
-	if id == 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidID
-	}
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: topup ID cannot be zero")
+		}
 
-	topup, err := r.TopupGraphql.TopupClient.RestoreTopup(ctx, &pb.FindByIdTopupRequest{
-		TopupId: id,
+		topup, err := r.TopupGraphql.TopupClient.RestoreTopup(ctx, &pb.FindByIdTopupRequest{
+			TopupId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreTopup")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupDeleteAt(topup)
+
+		r.TopupGraphql.Cache.DeleteCachedTopupCache(ctx, int(id))
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupDeleteAt(topup)
-
-	return so, nil
 }
 
 // DeleteTopupPermanent is the resolver for the deleteTopupPermanent field.
 func (r *mutationResolver) DeleteTopupPermanent(ctx context.Context, input model.FindByIDTopupInput) (*model.APIResponseTopupDelete, error) {
-	id := int32(input.TopupID)
+	return ResolverHandle(r.ResolverHandle, "DeleteTopupPermanent", ctx, func(ctx context.Context) (*model.APIResponseTopupDelete, error) {
+		id := int32(input.TopupID)
 
-	if id == 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidID
-	}
-	res, err := r.TopupGraphql.TopupClient.DeleteTopupPermanent(ctx, &pb.FindByIdTopupRequest{TopupId: id})
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: topup ID cannot be zero")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.TopupGraphql.TopupClient.DeleteTopupPermanent(ctx, &pb.FindByIdTopupRequest{TopupId: id})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteTopupPermanent")
+		}
 
-	so := r.TopupGraphql.Mapping.ToGraphqlTopupDelete(res)
+		so := r.TopupGraphql.Mapping.ToGraphqlTopupDelete(res)
 
-	return so, nil
+		r.TopupGraphql.Cache.DeleteCachedTopupCache(ctx, int(id))
+
+		return so, nil
+	})
 }
 
 // RestoreAllTopup is the resolver for the restoreAllTopup field.
 func (r *mutationResolver) RestoreAllTopup(ctx context.Context) (*model.APIResponseTopupAll, error) {
-	res, err := r.TopupGraphql.TopupClient.RestoreAllTopup(ctx, &emptypb.Empty{})
+	return ResolverHandle(r.ResolverHandle, "RestoreAllTopup", ctx, func(ctx context.Context) (*model.APIResponseTopupAll, error) {
+		res, err := r.TopupGraphql.TopupClient.RestoreAllTopup(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreAllTopup")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlTopupAll(res)
-
-	return so, nil
+		so := r.TopupGraphql.Mapping.ToGraphqlTopupAll(res)
+		return so, nil
+	})
 }
 
 // DeleteAllTopupPermanent is the resolver for the deleteAllTopupPermanent field.
 func (r *mutationResolver) DeleteAllTopupPermanent(ctx context.Context) (*model.APIResponseTopupAll, error) {
-	res, err := r.TopupGraphql.TopupClient.DeleteAllTopupPermanent(ctx, &emptypb.Empty{})
+	return ResolverHandle(r.ResolverHandle, "DeleteAllTopupPermanent", ctx, func(ctx context.Context) (*model.APIResponseTopupAll, error) {
+		res, err := r.TopupGraphql.TopupClient.DeleteAllTopupPermanent(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteAllTopupPermanent")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlTopupAll(res)
-
-	return so, nil
+		so := r.TopupGraphql.Mapping.ToGraphqlTopupAll(res)
+		return so, nil
+	})
 }
 
 // FindAllTopup is the resolver for the findAllTopup field.
 func (r *queryResolver) FindAllTopup(ctx context.Context, input *model.FindAllTopupInput) (*model.APIResponsePaginationTopup, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindAllTopup", ctx, func(ctx context.Context) (*model.APIResponsePaginationTopup, error) {
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	reqService := &pb.FindAllTopupRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	topups, errResp := r.TopupGraphql.TopupClient.FindAllTopup(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	so := r.TopupGraphql.Mapping.ToGraphqlResponsePaginationTopup(topups)
+		// Use a normalized struct for the cache key
+		input := &model.FindAllTopupInput{
+			Page:     &page,
+			PageSize: &pageSize,
+			Search:   &search,
+		}
 
-	return so, nil
+		cachedData, found := r.TopupGraphql.Cache.GetCachedTopupsCache(ctx, input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindAllTopupRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		topups, err := r.TopupGraphql.TopupClient.FindAllTopup(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindAllTopup")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponsePaginationTopup(topups)
+
+		r.TopupGraphql.Cache.SetCachedTopupsCache(ctx, input, so)
+
+		return so, nil
+	})
 }
 
 // FindAllTopupByCardNumber is the resolver for the findAllTopupByCardNumber field.
 func (r *queryResolver) FindAllTopupByCardNumber(ctx context.Context, input *model.FindAllTopupByCardNumberInput) (*model.APIResponsePaginationTopup, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindAllTopupByCardNumber", ctx, func(ctx context.Context) (*model.APIResponsePaginationTopup, error) {
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
+		cardNumber := ""
 
-	reqService := &pb.FindAllTopupByCardNumberRequest{
-		Page:       page,
-		PageSize:   pageSize,
-		Search:     *search,
-		CardNumber: cardNumber,
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+			cardNumber = input.CardNumber
+		}
 
-	topups, errResp := r.TopupGraphql.TopupClient.FindAllTopupByCardNumber(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	so := r.TopupGraphql.Mapping.ToGraphqlResponsePaginationTopup(topups)
+		cachedData, found := r.TopupGraphql.Cache.GetCacheTopupByCardCache(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		reqService := &pb.FindAllTopupByCardNumberRequest{
+			Page:       page,
+			PageSize:   pageSize,
+			Search:     search,
+			CardNumber: cardNumber,
+		}
+
+		topups, err := r.TopupGraphql.TopupClient.FindAllTopupByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindAllTopupByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponsePaginationTopup(topups)
+
+		r.TopupGraphql.Cache.SetCacheTopupByCardCache(ctx, input, so)
+
+		return so, nil
+	})
 }
 
 // FindByIDTopup is the resolver for the findByIdTopup field.
 func (r *queryResolver) FindByIDTopup(ctx context.Context, input model.FindByIDTopupInput) (*model.APIResponseTopup, error) {
-	id := int32(input.TopupID)
+	return ResolverHandle(r.ResolverHandle, "FindByIDTopup", ctx, func(ctx context.Context) (*model.APIResponseTopup, error) {
+		id := int(input.TopupID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: topup ID cannot be zero")
+		}
 
-	if id == 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidID
-	}
+		cachedData, found := r.TopupGraphql.Cache.GetCachedTopupCache(ctx, id)
+		if found {
+			return cachedData, nil
+		}
 
-	topup, err := r.TopupGraphql.TopupClient.FindByIdTopup(ctx, &pb.FindByIdTopupRequest{TopupId: id})
+		topup, err := r.TopupGraphql.TopupClient.FindByIdTopup(ctx, &pb.FindByIdTopupRequest{TopupId: int32(id)})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByIDTopup")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopup(topup)
 
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopup(topup)
+		r.TopupGraphql.Cache.SetCachedTopupCache(ctx, so)
 
-	return so, nil
-}
-
-// FindMonthlyTopupStatusSuccess is the resolver for the findMonthlyTopupStatusSuccess field.
-func (r *queryResolver) FindMonthlyTopupStatusSuccess(ctx context.Context, input model.FindMonthlyTopupStatusInput) (*model.APIResponseTopupMonthStatusSuccess, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if month <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidMonth
-	}
-
-	reqService := &pb.FindMonthlyTopupStatus{
-		Year:  year,
-		Month: month,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupStatusSuccess(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindYearlyTopupStatusSuccess is the resolver for the findYearlyTopupStatusSuccess field.
-func (r *queryResolver) FindYearlyTopupStatusSuccess(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupYearStatusSuccess, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindYearlyTopupStatusSuccess(ctx, &pb.FindYearTopupStatus{
-		Year: year,
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindMonthlyTopupStatusFailed is the resolver for the findMonthlyTopupStatusFailed field.
-func (r *queryResolver) FindMonthlyTopupStatusFailed(ctx context.Context, input model.FindMonthlyTopupStatusInput) (*model.APIResponseTopupMonthStatusFailed, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if month <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidMonth
-	}
-
-	reqService := &pb.FindMonthlyTopupStatus{
-		Year:  year,
-		Month: month,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupStatusFailed(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthStatusFailed(res)
-
-	return so, nil
-}
-
-// FindYearlyTopupStatusFailed is the resolver for the findYearlyTopupStatusFailed field.
-func (r *queryResolver) FindYearlyTopupStatusFailed(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupYearStatusFailed, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindYearlyTopupStatusFailed(ctx, &pb.FindYearTopupStatus{
-		Year: year,
-	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearStatusFailed(res)
-
-	return so, nil
-}
-
-// FindMonthlyTopupStatusSuccessByCardNumber is the resolver for the findMonthlyTopupStatusSuccessByCardNumber field.
-func (r *queryResolver) FindMonthlyTopupStatusSuccessByCardNumber(ctx context.Context, input model.FindMonthlyTopupStatusCardNumberInput) (*model.APIResponseTopupMonthStatusSuccess, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, topup_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindMonthlyTopupStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupStatusSuccessByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindYearlyTopupStatusSuccessByCardNumber is the resolver for the findYearlyTopupStatusSuccessByCardNumber field.
-func (r *queryResolver) FindYearlyTopupStatusSuccessByCardNumber(ctx context.Context, input model.FindYearTopupStatusCardNumberInput) (*model.APIResponseTopupYearStatusSuccess, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, topup_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearTopupStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindYearlyTopupStatusSuccessByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindMonthlyTopupStatusFailedByCardNumber is the resolver for the findMonthlyTopupStatusFailedByCardNumber field.
-func (r *queryResolver) FindMonthlyTopupStatusFailedByCardNumber(ctx context.Context, input model.FindMonthlyTopupStatusCardNumberInput) (*model.APIResponseTopupMonthStatusFailed, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, topup_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindMonthlyTopupStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupStatusFailedByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthStatusFailed(res)
-
-	return so, nil
-}
-
-// FindYearlyTopupStatusFailedByCardNumber is the resolver for the findYearlyTopupStatusFailedByCardNumber field.
-func (r *queryResolver) FindYearlyTopupStatusFailedByCardNumber(ctx context.Context, input model.FindYearTopupStatusCardNumberInput) (*model.APIResponseTopupYearStatusFailed, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, topup_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearTopupStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindYearlyTopupStatusFailedByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearStatusFailed(res)
-
-	return so, nil
-}
-
-// FindMonthlyTopupMethods is the resolver for the findMonthlyTopupMethods field.
-func (r *queryResolver) FindMonthlyTopupMethods(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupMonthMethod, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupMethods(ctx, &pb.FindYearTopupStatus{
-		Year: year,
-	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthMethod(res)
-
-	return so, nil
-}
-
-// FindYearlyTopupMethods is the resolver for the findYearlyTopupMethods field.
-func (r *queryResolver) FindYearlyTopupMethods(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupYearMethod, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindYearlyTopupMethods(ctx, &pb.FindYearTopupStatus{
-		Year: year,
-	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearMethod(res)
-
-	return so, nil
-}
-
-// FindMonthlyTopupAmounts is the resolver for the findMonthlyTopupAmounts field.
-func (r *queryResolver) FindMonthlyTopupAmounts(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupMonthAmount, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupAmounts(ctx, &pb.FindYearTopupStatus{
-		Year: year,
-	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthAmount(res)
-
-	return so, nil
-}
-
-// FindYearlyTopupAmounts is the resolver for the findYearlyTopupAmounts field.
-func (r *queryResolver) FindYearlyTopupAmounts(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupYearAmount, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindYearlyTopupAmounts(ctx, &pb.FindYearTopupStatus{
-		Year: year,
-	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearAmount(res)
-
-	return so, nil
-}
-
-// FindMonthlyTopupMethodsByCardNumber is the resolver for the findMonthlyTopupMethodsByCardNumber field.
-func (r *queryResolver) FindMonthlyTopupMethodsByCardNumber(ctx context.Context, input model.FindYearTopupCardNumberInput) (*model.APIResponseTopupMonthMethod, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, topup_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearTopupCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupMethodsByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthMethod(res)
-
-	return so, nil
-}
-
-// FindYearlyTopupMethodsByCardNumber is the resolver for the findYearlyTopupMethodsByCardNumber field.
-func (r *queryResolver) FindYearlyTopupMethodsByCardNumber(ctx context.Context, input model.FindYearTopupCardNumberInput) (*model.APIResponseTopupYearMethod, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, topup_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearTopupCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindYearlyTopupMethodsByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearMethod(res)
-
-	return so, nil
-}
-
-// FindMonthlyTopupAmountsByCardNumber is the resolver for the findMonthlyTopupAmountsByCardNumber field.
-func (r *queryResolver) FindMonthlyTopupAmountsByCardNumber(ctx context.Context, input model.FindYearTopupCardNumberInput) (*model.APIResponseTopupMonthAmount, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, topup_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearTopupCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupAmountsByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthAmount(res)
-
-	return so, nil
-}
-
-// FindYearlyTopupAmountsByCardNumber is the resolver for the findYearlyTopupAmountsByCardNumber field.
-func (r *queryResolver) FindYearlyTopupAmountsByCardNumber(ctx context.Context, input model.FindYearTopupCardNumberInput) (*model.APIResponseTopupYearAmount, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, topup_errors.ErrGraphqlTopupInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, topup_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearTopupCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TopupGraphql.TopupClient.FindYearlyTopupAmountsByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearAmount(res)
-
-	return so, nil
 }
 
 // FindByActiveTopup is the resolver for the findByActiveTopup field.
 func (r *queryResolver) FindByActiveTopup(ctx context.Context, input *model.FindAllTopupInput) (*model.APIResponsePaginationTopupDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindByActiveTopup", ctx, func(ctx context.Context) (*model.APIResponsePaginationTopupDeleteAt, error) {
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	reqService := &pb.FindAllTopupRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	topups, errResp := r.TopupGraphql.TopupClient.FindByActive(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	so := r.TopupGraphql.Mapping.ToGraphqlResponsePaginationTopupDeleteAt(topups)
+		cachedData, found := r.TopupGraphql.Cache.GetCachedTopupActiveCache(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		reqService := &pb.FindAllTopupRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		topups, err := r.TopupGraphql.TopupClient.FindByActive(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByActiveTopup")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponsePaginationTopupDeleteAt(topups)
+
+		r.TopupGraphql.Cache.SetCachedTopupActiveCache(ctx, input, so)
+
+		return so, nil
+	})
 }
 
 // FindByTrashedTopup is the resolver for the findByTrashedTopup field.
 func (r *queryResolver) FindByTrashedTopup(ctx context.Context, input *model.FindAllTopupInput) (*model.APIResponsePaginationTopupDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindByTrashedTopup", ctx, func(ctx context.Context) (*model.APIResponsePaginationTopupDeleteAt, error) {
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	reqService := &pb.FindAllTopupRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	topups, errResp := r.TopupGraphql.TopupClient.FindByTrashed(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		cachedData, found := r.TopupGraphql.Cache.GetCachedTopupTrashedCache(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	so := r.TopupGraphql.Mapping.ToGraphqlResponsePaginationTopupDeleteAt(topups)
+		reqService := &pb.FindAllTopupRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
 
-	return so, nil
+		topups, err := r.TopupGraphql.TopupClient.FindByTrashed(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByTrashedTopup")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponsePaginationTopupDeleteAt(topups)
+
+		r.TopupGraphql.Cache.SetCachedTopupTrashedCache(ctx, input, so)
+
+		return so, nil
+	})
+}
+
+// Assuming this struct exists in your `requests` package for the cache key.
+// type MonthTopupStatus struct {
+//     Year  int
+//     Month int
+// }
+
+// FindMonthlyTopupStatusSuccess is the resolver for the findMonthlyTopupStatusSuccess field.
+func (r *queryResolver) FindMonthlyTopupStatusSuccess(ctx context.Context, input model.FindMonthlyTopupStatusInput) (*model.APIResponseTopupMonthStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTopupStatusSuccess", ctx, func(ctx context.Context) (*model.APIResponseTopupMonthStatusSuccess, error) {
+		year := int(input.Year)
+		month := int(input.Month)
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+
+		// Create a struct for the cache key based on the interface requirement
+		cacheKey := &requests.MonthTopupStatus{
+			Year:  year,
+			Month: month,
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetMonthTopupStatusSuccessCache(ctx, cacheKey)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyTopupStatus{
+			Year:  int32(year),
+			Month: int32(month),
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupStatusSuccess(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTopupStatusSuccess")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthStatusSuccess(res)
+
+		r.TopupGraphql.Cache.SetMonthTopupStatusSuccessCache(ctx, cacheKey, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTopupStatusSuccess is the resolver for the findYearlyTopupStatusSuccess field.
+func (r *queryResolver) FindYearlyTopupStatusSuccess(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupYearStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTopupStatusSuccess", ctx, func(ctx context.Context) (*model.APIResponseTopupYearStatusSuccess, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetYearlyTopupStatusSuccessCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindYearlyTopupStatusSuccess(ctx, &pb.FindYearTopupStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTopupStatusSuccess")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearStatusSuccess(res)
+
+		r.TopupGraphql.Cache.SetYearlyTopupStatusSuccessCache(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTopupStatusFailed is the resolver for the findMonthlyTopupStatusFailed field.
+func (r *queryResolver) FindMonthlyTopupStatusFailed(ctx context.Context, input model.FindMonthlyTopupStatusInput) (*model.APIResponseTopupMonthStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTopupStatusFailed", ctx, func(ctx context.Context) (*model.APIResponseTopupMonthStatusFailed, error) {
+		year := int(input.Year)
+		month := int(input.Month)
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+
+		// Create a struct for the cache key based on the interface requirement
+		cacheKey := &requests.MonthTopupStatus{
+			Year:  year,
+			Month: month,
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetMonthTopupStatusFailedCache(ctx, cacheKey)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyTopupStatus{
+			Year:  int32(year),
+			Month: int32(month),
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupStatusFailed(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTopupStatusFailed")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthStatusFailed(res)
+
+		r.TopupGraphql.Cache.SetMonthTopupStatusFailedCache(ctx, cacheKey, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTopupStatusFailed is the resolver for the findYearlyTopupStatusFailed field.
+func (r *queryResolver) FindYearlyTopupStatusFailed(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupYearStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTopupStatusFailed", ctx, func(ctx context.Context) (*model.APIResponseTopupYearStatusFailed, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetYearlyTopupStatusFailedCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindYearlyTopupStatusFailed(ctx, &pb.FindYearTopupStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTopupStatusFailed")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearStatusFailed(res)
+
+		r.TopupGraphql.Cache.SetYearlyTopupStatusFailedCache(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTopupMethods is the resolver for the findMonthlyTopupMethods field.
+func (r *queryResolver) FindMonthlyTopupMethods(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupMonthMethod, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTopupMethods", ctx, func(ctx context.Context) (*model.APIResponseTopupMonthMethod, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetMonthlyTopupMethodsCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupMethods(ctx, &pb.FindYearTopupStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTopupMethods")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthMethod(res)
+
+		r.TopupGraphql.Cache.SetMonthlyTopupMethodsCache(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTopupMethods is the resolver for the findYearlyTopupMethods field.
+func (r *queryResolver) FindYearlyTopupMethods(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupYearMethod, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTopupMethods", ctx, func(ctx context.Context) (*model.APIResponseTopupYearMethod, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetYearlyTopupMethodsCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindYearlyTopupMethods(ctx, &pb.FindYearTopupStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTopupMethods")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearMethod(res)
+
+		r.TopupGraphql.Cache.SetYearlyTopupMethodsCache(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTopupAmounts is the resolver for the findMonthlyTopupAmounts field.
+func (r *queryResolver) FindMonthlyTopupAmounts(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupMonthAmount, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTopupAmounts", ctx, func(ctx context.Context) (*model.APIResponseTopupMonthAmount, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetMonthlyTopupAmountsCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupAmounts(ctx, &pb.FindYearTopupStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTopupAmounts")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthAmount(res)
+
+		r.TopupGraphql.Cache.SetMonthlyTopupAmountsCache(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTopupAmounts is the resolver for the findYearlyTopupAmounts field.
+func (r *queryResolver) FindYearlyTopupAmounts(ctx context.Context, input model.FindYearTopupStatusInput) (*model.APIResponseTopupYearAmount, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTopupAmounts", ctx, func(ctx context.Context) (*model.APIResponseTopupYearAmount, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetYearlyTopupAmountsCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindYearlyTopupAmounts(ctx, &pb.FindYearTopupStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTopupAmounts")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearAmount(res)
+
+		r.TopupGraphql.Cache.SetYearlyTopupAmountsCache(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTopupStatusSuccessByCardNumber is the resolver for the findMonthlyTopupStatusSuccessByCardNumber field.
+func (r *queryResolver) FindMonthlyTopupStatusSuccessByCardNumber(ctx context.Context, input model.FindMonthlyTopupStatusCardNumberInput) (*model.APIResponseTopupMonthStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTopupStatusSuccessByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTopupMonthStatusSuccess, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetMonthTopupStatusSuccessByCardNumberCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyTopupStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupStatusSuccessByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTopupStatusSuccessByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthStatusSuccess(res)
+
+		r.TopupGraphql.Cache.SetMonthTopupStatusSuccessByCardNumberCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTopupStatusSuccessByCardNumber is the resolver for the findYearlyTopupStatusSuccessByCardNumber field.
+func (r *queryResolver) FindYearlyTopupStatusSuccessByCardNumber(ctx context.Context, input model.FindYearTopupStatusCardNumberInput) (*model.APIResponseTopupYearStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTopupStatusSuccessByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTopupYearStatusSuccess, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetYearlyTopupStatusSuccessByCardNumberCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearTopupStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindYearlyTopupStatusSuccessByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTopupStatusSuccessByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearStatusSuccess(res)
+
+		r.TopupGraphql.Cache.SetYearlyTopupStatusSuccessByCardNumberCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTopupStatusFailedByCardNumber is the resolver for the findMonthlyTopupStatusFailedByCardNumber field.
+func (r *queryResolver) FindMonthlyTopupStatusFailedByCardNumber(ctx context.Context, input model.FindMonthlyTopupStatusCardNumberInput) (*model.APIResponseTopupMonthStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTopupStatusFailedByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTopupMonthStatusFailed, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetMonthTopupStatusFailedByCardNumberCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyTopupStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupStatusFailedByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTopupStatusFailedByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthStatusFailed(res)
+
+		r.TopupGraphql.Cache.SetMonthTopupStatusFailedByCardNumberCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTopupStatusFailedByCardNumber is the resolver for the findYearlyTopupStatusFailedByCardNumber field.
+func (r *queryResolver) FindYearlyTopupStatusFailedByCardNumber(ctx context.Context, input model.FindYearTopupStatusCardNumberInput) (*model.APIResponseTopupYearStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTopupStatusFailedByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTopupYearStatusFailed, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetYearlyTopupStatusFailedByCardNumberCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearTopupStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindYearlyTopupStatusFailedByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTopupStatusFailedByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearStatusFailed(res)
+
+		r.TopupGraphql.Cache.SetYearlyTopupStatusFailedByCardNumberCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTopupMethodsByCardNumber is the resolver for the findMonthlyTopupMethodsByCardNumber field.
+func (r *queryResolver) FindMonthlyTopupMethodsByCardNumber(ctx context.Context, input model.FindYearTopupCardNumberInput) (*model.APIResponseTopupMonthMethod, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTopupMethodsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTopupMonthMethod, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetMonthlyTopupMethodsByCardNumberCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearTopupCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupMethodsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTopupMethodsByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthMethod(res)
+
+		r.TopupGraphql.Cache.SetMonthlyTopupMethodsByCardNumberCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTopupMethodsByCardNumber is the resolver for the findYearlyTopupMethodsByCardNumber field.
+func (r *queryResolver) FindYearlyTopupMethodsByCardNumber(ctx context.Context, input model.FindYearTopupCardNumberInput) (*model.APIResponseTopupYearMethod, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTopupMethodsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTopupYearMethod, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetYearlyTopupMethodsByCardNumberCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearTopupCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindYearlyTopupMethodsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTopupMethodsByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearMethod(res)
+
+		r.TopupGraphql.Cache.SetYearlyTopupMethodsByCardNumberCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTopupAmountsByCardNumber is the resolver for the findMonthlyTopupAmountsByCardNumber field.
+func (r *queryResolver) FindMonthlyTopupAmountsByCardNumber(ctx context.Context, input model.FindYearTopupCardNumberInput) (*model.APIResponseTopupMonthAmount, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTopupAmountsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTopupMonthAmount, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetMonthlyTopupAmountsByCardNumberCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearTopupCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindMonthlyTopupAmountsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTopupAmountsByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupMonthAmount(res)
+
+		r.TopupGraphql.Cache.SetMonthlyTopupAmountsByCardNumberCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTopupAmountsByCardNumber is the resolver for the findYearlyTopupAmountsByCardNumber field.
+func (r *queryResolver) FindYearlyTopupAmountsByCardNumber(ctx context.Context, input model.FindYearTopupCardNumberInput) (*model.APIResponseTopupYearAmount, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTopupAmountsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTopupYearAmount, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TopupGraphql.Cache.GetYearlyTopupAmountsByCardNumberCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearTopupCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TopupGraphql.TopupClient.FindYearlyTopupAmountsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTopupAmountsByCardNumber")
+		}
+
+		so := r.TopupGraphql.Mapping.ToGraphqlResponseTopupYearAmount(res)
+
+		r.TopupGraphql.Cache.SetYearlyTopupAmountsByCardNumberCache(ctx, &input, so)
+
+		return so, nil
+	})
 }

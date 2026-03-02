@@ -936,8 +936,8 @@ type ComplexityRoot struct {
 		FindAllTransactionsByCardNumber                 func(childComplexity int, input *model.FindAllTransactionCardNumberRequest) int
 		FindAllTransfers                                func(childComplexity int, input *model.FindAllTransferRequest) int
 		FindAllUsers                                    func(childComplexity int, input *model.FindAllUserInput) int
-		FindAllWithdraw                                 func(childComplexity int, input model.FindAllWithdrawInput) int
-		FindAllWithdrawByCardNumber                     func(childComplexity int, input model.FindAllWithdrawByCardNumberInput) int
+		FindAllWithdraw                                 func(childComplexity int, input *model.FindAllWithdrawInput) int
+		FindAllWithdrawByCardNumber                     func(childComplexity int, input *model.FindAllWithdrawByCardNumberInput) int
 		FindByAPIKey                                    func(childComplexity int, input model.FindByAPIKeyInput) int
 		FindByActive                                    func(childComplexity int, input *model.FindAllMerchantInput) int
 		FindByActiveCard                                func(childComplexity int, input *model.FindAllCardInput) int
@@ -945,7 +945,7 @@ type ComplexityRoot struct {
 		FindByActiveSaldo                               func(childComplexity int, input *model.FindAllSaldoInput) int
 		FindByActiveTopup                               func(childComplexity int, input *model.FindAllTopupInput) int
 		FindByActiveUsers                               func(childComplexity int, input *model.FindAllUserInput) int
-		FindByActiveWithdraw                            func(childComplexity int, input model.FindAllWithdrawInput) int
+		FindByActiveWithdraw                            func(childComplexity int, input *model.FindAllWithdrawInput) int
 		FindByCardNumberCard                            func(childComplexity int, input model.FindByCardNumberInput) int
 		FindByCardNumberSaldo                           func(childComplexity int, cardNumber string) int
 		FindByIDCard                                    func(childComplexity int, input model.FindByIDCardInput) int
@@ -962,7 +962,7 @@ type ComplexityRoot struct {
 		FindByTrashedSaldo                              func(childComplexity int, input *model.FindAllSaldoInput) int
 		FindByTrashedTopup                              func(childComplexity int, input *model.FindAllTopupInput) int
 		FindByTrashedUsers                              func(childComplexity int, input *model.FindAllUserInput) int
-		FindByTrashedWithdraw                           func(childComplexity int, input model.FindAllWithdrawInput) int
+		FindByTrashedWithdraw                           func(childComplexity int, input *model.FindAllWithdrawInput) int
 		FindByUserIDCard                                func(childComplexity int, input model.FindByUserIDCardInput) int
 		FindByUserIDRole                                func(childComplexity int, input model.FindByIDUserRoleInput) int
 		FindMonthlyAmountByApikey                       func(childComplexity int, input model.FindYearMerchantByApikeyInput) int
@@ -1635,8 +1635,8 @@ type QueryResolver interface {
 	FindByIDUser(ctx context.Context, input model.FindByIDUserInput) (*model.APIResponseUserResponse, error)
 	FindByActiveUsers(ctx context.Context, input *model.FindAllUserInput) (*model.APIResponsePaginationUserDeleteAt, error)
 	FindByTrashedUsers(ctx context.Context, input *model.FindAllUserInput) (*model.APIResponsePaginationUserDeleteAt, error)
-	FindAllWithdraw(ctx context.Context, input model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdraw, error)
-	FindAllWithdrawByCardNumber(ctx context.Context, input model.FindAllWithdrawByCardNumberInput) (*model.APIResponsePaginationWithdraw, error)
+	FindAllWithdraw(ctx context.Context, input *model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdraw, error)
+	FindAllWithdrawByCardNumber(ctx context.Context, input *model.FindAllWithdrawByCardNumberInput) (*model.APIResponsePaginationWithdraw, error)
 	FindByIDWithdraw(ctx context.Context, input model.FindByIDWithdrawInput) (*model.APIResponseWithdraw, error)
 	FindMonthlyWithdrawStatusSuccess(ctx context.Context, input model.FindMonthlyWithdrawStatusInput) (*model.APIResponseWithdrawMonthStatusSuccess, error)
 	FindYearlyWithdrawStatusSuccess(ctx context.Context, input model.FindYearWithdrawStatusInput) (*model.APIResponseWithdrawYearStatusSuccess, error)
@@ -1650,8 +1650,8 @@ type QueryResolver interface {
 	FindYearlyWithdraws(ctx context.Context, input model.FindYearWithdrawStatusInput) (*model.APIResponseWithdrawYearAmount, error)
 	FindMonthlyWithdrawsByCardNumber(ctx context.Context, input model.FindYearWithdrawCardNumberInput) (*model.APIResponseWithdrawMonthAmount, error)
 	FindYearlyWithdrawsByCardNumber(ctx context.Context, input model.FindYearWithdrawCardNumberInput) (*model.APIResponseWithdrawYearAmount, error)
-	FindByActiveWithdraw(ctx context.Context, input model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdrawDeleteAt, error)
-	FindByTrashedWithdraw(ctx context.Context, input model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdrawDeleteAt, error)
+	FindByActiveWithdraw(ctx context.Context, input *model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdrawDeleteAt, error)
+	FindByTrashedWithdraw(ctx context.Context, input *model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdrawDeleteAt, error)
 }
 
 type executableSchema struct {
@@ -5127,7 +5127,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Query.FindAllWithdraw(childComplexity, args["input"].(model.FindAllWithdrawInput)), true
+		return e.complexity.Query.FindAllWithdraw(childComplexity, args["input"].(*model.FindAllWithdrawInput)), true
 	case "Query.findAllWithdrawByCardNumber":
 		if e.complexity.Query.FindAllWithdrawByCardNumber == nil {
 			break
@@ -5138,7 +5138,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Query.FindAllWithdrawByCardNumber(childComplexity, args["input"].(model.FindAllWithdrawByCardNumberInput)), true
+		return e.complexity.Query.FindAllWithdrawByCardNumber(childComplexity, args["input"].(*model.FindAllWithdrawByCardNumberInput)), true
 	case "Query.findByApiKey":
 		if e.complexity.Query.FindByAPIKey == nil {
 			break
@@ -5226,7 +5226,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Query.FindByActiveWithdraw(childComplexity, args["input"].(model.FindAllWithdrawInput)), true
+		return e.complexity.Query.FindByActiveWithdraw(childComplexity, args["input"].(*model.FindAllWithdrawInput)), true
 	case "Query.findByCardNumberCard":
 		if e.complexity.Query.FindByCardNumberCard == nil {
 			break
@@ -5413,7 +5413,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Query.FindByTrashedWithdraw(childComplexity, args["input"].(model.FindAllWithdrawInput)), true
+		return e.complexity.Query.FindByTrashedWithdraw(childComplexity, args["input"].(*model.FindAllWithdrawInput)), true
 	case "Query.findByUserIdCard":
 		if e.complexity.Query.FindByUserIDCard == nil {
 			break
@@ -10243,9 +10243,9 @@ type ApiResponsePaginationWithdrawDeleteAt {
 }
 
 extend type Query {
-  findAllWithdraw(input: FindAllWithdrawInput!): ApiResponsePaginationWithdraw
+  findAllWithdraw(input: FindAllWithdrawInput): ApiResponsePaginationWithdraw
   findAllWithdrawByCardNumber(
-    input: FindAllWithdrawByCardNumberInput!
+    input: FindAllWithdrawByCardNumberInput
   ): ApiResponsePaginationWithdraw
   findByIdWithdraw(input: FindByIdWithdrawInput!): ApiResponseWithdraw
 
@@ -10289,10 +10289,10 @@ extend type Query {
   ): ApiResponseWithdrawYearAmount
 
   findByActiveWithdraw(
-    input: FindAllWithdrawInput!
+    input: FindAllWithdrawInput
   ): ApiResponsePaginationWithdrawDeleteAt
   findByTrashedWithdraw(
-    input: FindAllWithdrawInput!
+    input: FindAllWithdrawInput
   ): ApiResponsePaginationWithdrawDeleteAt
 }
 
@@ -11035,7 +11035,7 @@ func (ec *executionContext) field_Query_findAllUsers_args(ctx context.Context, r
 func (ec *executionContext) field_Query_findAllWithdrawByCardNumber_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalNFindAllWithdrawByCardNumberInput2githubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawByCardNumberInput)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalOFindAllWithdrawByCardNumberInput2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawByCardNumberInput)
 	if err != nil {
 		return nil, err
 	}
@@ -11046,7 +11046,7 @@ func (ec *executionContext) field_Query_findAllWithdrawByCardNumber_args(ctx con
 func (ec *executionContext) field_Query_findAllWithdraw_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalNFindAllWithdrawInput2githubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawInput)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalOFindAllWithdrawInput2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawInput)
 	if err != nil {
 		return nil, err
 	}
@@ -11112,7 +11112,7 @@ func (ec *executionContext) field_Query_findByActiveUsers_args(ctx context.Conte
 func (ec *executionContext) field_Query_findByActiveWithdraw_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalNFindAllWithdrawInput2githubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawInput)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalOFindAllWithdrawInput2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawInput)
 	if err != nil {
 		return nil, err
 	}
@@ -11310,7 +11310,7 @@ func (ec *executionContext) field_Query_findByTrashedUsers_args(ctx context.Cont
 func (ec *executionContext) field_Query_findByTrashedWithdraw_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalNFindAllWithdrawInput2githubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawInput)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalOFindAllWithdrawInput2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawInput)
 	if err != nil {
 		return nil, err
 	}
@@ -35961,7 +35961,7 @@ func (ec *executionContext) _Query_findAllWithdraw(ctx context.Context, field gr
 		ec.fieldContext_Query_findAllWithdraw,
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.resolvers.Query().FindAllWithdraw(ctx, fc.Args["input"].(model.FindAllWithdrawInput))
+			return ec.resolvers.Query().FindAllWithdraw(ctx, fc.Args["input"].(*model.FindAllWithdrawInput))
 		},
 		nil,
 		ec.marshalOApiResponsePaginationWithdraw2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐAPIResponsePaginationWithdraw,
@@ -36012,7 +36012,7 @@ func (ec *executionContext) _Query_findAllWithdrawByCardNumber(ctx context.Conte
 		ec.fieldContext_Query_findAllWithdrawByCardNumber,
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.resolvers.Query().FindAllWithdrawByCardNumber(ctx, fc.Args["input"].(model.FindAllWithdrawByCardNumberInput))
+			return ec.resolvers.Query().FindAllWithdrawByCardNumber(ctx, fc.Args["input"].(*model.FindAllWithdrawByCardNumberInput))
 		},
 		nil,
 		ec.marshalOApiResponsePaginationWithdraw2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐAPIResponsePaginationWithdraw,
@@ -36700,7 +36700,7 @@ func (ec *executionContext) _Query_findByActiveWithdraw(ctx context.Context, fie
 		ec.fieldContext_Query_findByActiveWithdraw,
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.resolvers.Query().FindByActiveWithdraw(ctx, fc.Args["input"].(model.FindAllWithdrawInput))
+			return ec.resolvers.Query().FindByActiveWithdraw(ctx, fc.Args["input"].(*model.FindAllWithdrawInput))
 		},
 		nil,
 		ec.marshalOApiResponsePaginationWithdrawDeleteAt2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐAPIResponsePaginationWithdrawDeleteAt,
@@ -36751,7 +36751,7 @@ func (ec *executionContext) _Query_findByTrashedWithdraw(ctx context.Context, fi
 		ec.fieldContext_Query_findByTrashedWithdraw,
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.resolvers.Query().FindByTrashedWithdraw(ctx, fc.Args["input"].(model.FindAllWithdrawInput))
+			return ec.resolvers.Query().FindByTrashedWithdraw(ctx, fc.Args["input"].(*model.FindAllWithdrawInput))
 		},
 		nil,
 		ec.marshalOApiResponsePaginationWithdrawDeleteAt2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐAPIResponsePaginationWithdrawDeleteAt,
@@ -61026,16 +61026,6 @@ func (ec *executionContext) marshalNDateTime2string(ctx context.Context, sel ast
 	return res
 }
 
-func (ec *executionContext) unmarshalNFindAllWithdrawByCardNumberInput2githubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawByCardNumberInput(ctx context.Context, v any) (model.FindAllWithdrawByCardNumberInput, error) {
-	res, err := ec.unmarshalInputFindAllWithdrawByCardNumberInput(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) unmarshalNFindAllWithdrawInput2githubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawInput(ctx context.Context, v any) (model.FindAllWithdrawInput, error) {
-	res, err := ec.unmarshalInputFindAllWithdrawInput(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
 func (ec *executionContext) unmarshalNFindByApiKeyInput2githubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindByAPIKeyInput(ctx context.Context, v any) (model.FindByAPIKeyInput, error) {
 	res, err := ec.unmarshalInputFindByApiKeyInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -64422,6 +64412,22 @@ func (ec *executionContext) unmarshalOFindAllUserInput2ᚖgithubᚗcomᚋMamangR
 		return nil, nil
 	}
 	res, err := ec.unmarshalInputFindAllUserInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOFindAllWithdrawByCardNumberInput2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawByCardNumberInput(ctx context.Context, v any) (*model.FindAllWithdrawByCardNumberInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputFindAllWithdrawByCardNumberInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) unmarshalOFindAllWithdrawInput2ᚖgithubᚗcomᚋMamangRustᚋpaymentgatewayᚑgraphqlᚑgrpcᚋinternalᚋmodelᚐFindAllWithdrawInput(ctx context.Context, v any) (*model.FindAllWithdrawInput, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputFindAllWithdrawInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 

@@ -17,7 +17,7 @@ func ApiKeyMiddleware(merchant service.MerchantService) func(http.Handler) http.
 				return
 			}
 
-			_, err := merchant.FindByApiKey(apiKey)
+			_, err := merchant.FindByApiKey(r.Context(), apiKey)
 			if err != nil {
 				http.Error(w, "Invalid API Key", http.StatusUnauthorized)
 				return

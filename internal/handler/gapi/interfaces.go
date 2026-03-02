@@ -133,7 +133,7 @@ type MerchantHandleGrpc interface {
 	UpdateMerchant(ctx context.Context, req *pb.UpdateMerchantRequest) (*pb.ApiResponseMerchant, error)
 	TrashedMerchant(ctx context.Context, req *pb.FindByIdMerchantRequest) (*pb.ApiResponseMerchantDeleteAt, error)
 	RestoreMerchant(ctx context.Context, req *pb.FindByIdMerchantRequest) (*pb.ApiResponseMerchantDeleteAt, error)
-	DeleteMerchant(ctx context.Context, req *pb.FindByIdMerchantRequest) (*pb.ApiResponseMerchantDelete, error)
+	DeleteMerchantPermanent(ctx context.Context, req *pb.FindByIdMerchantRequest) (*pb.ApiResponseMerchantDelete, error)
 
 	RestoreAllMerchant(context.Context, *emptypb.Empty) (*pb.ApiResponseMerchantAll, error)
 	DeleteAllMerchantPermanent(context.Context, *emptypb.Empty) (*pb.ApiResponseMerchantAll, error)

@@ -8,132 +8,180 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/requests"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/response"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/model"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
-	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors/merchant_errors"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // CreateMerchant is the resolver for the createMerchant field.
 func (r *mutationResolver) CreateMerchant(ctx context.Context, input model.CreateMerchantInput) (*model.APIResponseMerchant, error) {
-	request := &pb.CreateMerchantRequest{
-		Name:   input.Name,
-		UserId: int32(input.UserID),
-	}
+	return ResolverHandle(r.ResolverHandle, "CreateMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchant, error) {
+		request := requests.CreateMerchantRequest{
+			Name:   input.Name,
+			UserID: int(input.UserID),
+		}
 
-	merchant, errResp := r.MerchantGraphql.MerchantClient.CreateMerchant(ctx, request)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchant(merchant)
-	return so, nil
+		reqPb := &pb.CreateMerchantRequest{
+			Name:   request.Name,
+			UserId: int32(request.UserID),
+		}
+
+		merchant, err := r.MerchantGraphql.MerchantClient.CreateMerchant(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "CreateMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchant(merchant)
+		return so, nil
+	})
 }
 
 // UpdateMerchant is the resolver for the updateMerchant field.
 func (r *mutationResolver) UpdateMerchant(ctx context.Context, input model.UpdateMerchantInput) (*model.APIResponseMerchant, error) {
-	id := int32(input.MerchantID)
-	if id == 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "UpdateMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchant, error) {
+		id := int(input.MerchantID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	request := &pb.UpdateMerchantRequest{
-		MerchantId: id,
-		Name:       *input.Name,
-		UserId:     *input.UserID,
-		Status:     *input.Status,
-	}
+		request := requests.UpdateMerchantRequest{
+			MerchantID: &id,
+			Name:       *input.Name,
+			UserID:     int(*input.UserID),
+			Status:     *input.Status,
+		}
 
-	merchant, errResp := r.MerchantGraphql.MerchantClient.UpdateMerchant(ctx, request)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchant(merchant)
-	return so, nil
+		reqpb := &pb.UpdateMerchantRequest{
+			MerchantId: int32(*request.MerchantID),
+			Name:       request.Name,
+			UserId:     int32(request.UserID),
+			Status:     request.Status,
+		}
+
+		merchant, err := r.MerchantGraphql.MerchantClient.UpdateMerchant(ctx, reqpb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "UpdateMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchant(merchant)
+
+		r.MerchantGraphql.Cache.DeleteCachedMerchant(ctx, id)
+
+		return so, nil
+	})
 }
 
 // TrashedMerchant is the resolver for the trashedMerchant field.
 func (r *mutationResolver) TrashedMerchant(ctx context.Context, input model.FindByIDMerchantInput) (*model.APIResponseMerchantDeleteAt, error) {
-	id := int32(input.ID)
-	if id == 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "TrashedMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantDeleteAt, error) {
+		id := int32(input.ID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	merchant, errResp := r.MerchantGraphql.MerchantClient.TrashedMerchant(ctx, &pb.FindByIdMerchantRequest{
-		MerchantId: id,
+		merchant, err := r.MerchantGraphql.MerchantClient.TrashedMerchant(ctx, &pb.FindByIdMerchantRequest{
+			MerchantId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "TrashedMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchantDeleteAt(merchant)
+
+		r.MerchantGraphql.Cache.DeleteCachedMerchant(ctx, int(id))
+
+		return so, nil
 	})
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchantDeleteAt(merchant)
-	return so, nil
 }
 
 // RestoreMerchant is the resolver for the restoreMerchant field.
 func (r *mutationResolver) RestoreMerchant(ctx context.Context, input model.FindByIDMerchantInput) (*model.APIResponseMerchantDeleteAt, error) {
-	id := int32(input.ID)
-	if id == 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "RestoreMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantDeleteAt, error) {
+		id := int32(input.ID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	merchant, errResp := r.MerchantGraphql.MerchantClient.RestoreMerchant(ctx, &pb.FindByIdMerchantRequest{
-		MerchantId: id,
+		merchant, err := r.MerchantGraphql.MerchantClient.RestoreMerchant(ctx, &pb.FindByIdMerchantRequest{
+			MerchantId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchantDeleteAt(merchant)
+
+		r.MerchantGraphql.Cache.DeleteCachedMerchant(ctx, int(id))
+
+		return so, nil
 	})
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchantDeleteAt(merchant)
-	return so, nil
 }
 
 // DeleteMerchantPermanent is the resolver for the deleteMerchantPermanent field.
 func (r *mutationResolver) DeleteMerchantPermanent(ctx context.Context, input model.FindByIDMerchantInput) (*model.APIResponseMerchantDelete, error) {
-	id := int32(input.ID)
-	if id == 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "DeleteMerchantPermanent", ctx, func(ctx context.Context) (*model.APIResponseMerchantDelete, error) {
+		id := int32(input.ID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	merchant, errResp := r.MerchantGraphql.MerchantClient.DeleteMerchantPermanent(ctx, &pb.FindByIdMerchantRequest{
-		MerchantId: id,
+		merchant, err := r.MerchantGraphql.MerchantClient.DeleteMerchantPermanent(ctx, &pb.FindByIdMerchantRequest{
+			MerchantId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteMerchantPermanent")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlMerchantDeleteAll(merchant)
+
+		r.MerchantGraphql.Cache.DeleteCachedMerchant(ctx, int(id))
+
+		return so, nil
 	})
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlMerchantDeleteAll(merchant)
-	return so, nil
 }
 
 // RestoreAllMerchant is the resolver for the restoreAllMerchant field.
 func (r *mutationResolver) RestoreAllMerchant(ctx context.Context) (*model.APIResponseMerchantAll, error) {
-	res, errResp := r.MerchantGraphql.MerchantClient.RestoreAllMerchant(ctx, &emptypb.Empty{})
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+	return ResolverHandle(r.ResolverHandle, "RestoreAllMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantAll, error) {
+		res, err := r.MerchantGraphql.MerchantClient.RestoreAllMerchant(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreAllMerchant")
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlMerchantAll(res)
-
-	return so, nil
+		so := r.MerchantGraphql.Mapping.ToGraphqlMerchantAll(res)
+		return so, nil
+	})
 }
 
 // DeleteAllMerchantPermanent is the resolver for the deleteAllMerchantPermanent field.
 func (r *mutationResolver) DeleteAllMerchantPermanent(ctx context.Context) (*model.APIResponseMerchantAll, error) {
-	res, errResp := r.MerchantGraphql.MerchantClient.DeleteAllMerchantPermanent(ctx, &emptypb.Empty{})
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+	return ResolverHandle(r.ResolverHandle, "DeleteAllMerchantPermanent", ctx, func(ctx context.Context) (*model.APIResponseMerchantAll, error) {
+		res, err := r.MerchantGraphql.MerchantClient.DeleteAllMerchantPermanent(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteAllMerchantPermanent")
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlMerchantAll(res)
-
-	return so, nil
+		so := r.MerchantGraphql.Mapping.ToGraphqlMerchantAll(res)
+		return so, nil
+	})
 }
 
 // FindAllMerchant is the resolver for the findAllMerchant field.
 func (r *queryResolver) FindAllMerchant(ctx context.Context, input *model.FindAllMerchantInput) (*model.APIResponseMerchantPagination, error) {
+	// Normalize input for consistent caching and backend request
 	page := int32(*input.Page)
 	pageSize := int32(*input.PageSize)
 	search := input.Search
@@ -143,6 +191,17 @@ func (r *queryResolver) FindAllMerchant(ctx context.Context, input *model.FindAl
 	}
 	if pageSize <= 0 {
 		pageSize = 10
+	}
+
+	normalizedInput := &model.FindAllMerchantInput{
+		Page:     &page,
+		PageSize: &pageSize,
+		Search:   search,
+	}
+
+	cachedData, found := r.MerchantGraphql.Cache.GetCachedMerchants(ctx, normalizedInput)
+	if found {
+		return cachedData, nil
 	}
 
 	req := &pb.FindAllMerchantRequest{
@@ -158,22 +217,31 @@ func (r *queryResolver) FindAllMerchant(ctx context.Context, input *model.FindAl
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponsePaginationMerchant(res)
 
+	r.MerchantGraphql.Cache.SetCachedMerchants(ctx, normalizedInput, so)
+
 	return so, nil
 }
 
 // FindByIDMerchant is the resolver for the findByIdMerchant field.
 func (r *queryResolver) FindByIDMerchant(ctx context.Context, input model.FindByIDMerchantInput) (*model.APIResponseMerchant, error) {
-	id := int32(input.ID)
+	id := int(input.ID)
 	if id == 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
+		return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
 	}
 
-	merchant, errResp := r.MerchantGraphql.MerchantClient.FindByIdMerchant(ctx, &pb.FindByIdMerchantRequest{MerchantId: id})
+	cachedData, found := r.MerchantGraphql.Cache.GetCachedMerchant(ctx, id)
+	if found {
+		return cachedData, nil
+	}
+
+	merchant, errResp := r.MerchantGraphql.MerchantClient.FindByIdMerchant(ctx, &pb.FindByIdMerchantRequest{MerchantId: int32(id)})
 	if errResp != nil {
 		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
 	}
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchant(merchant)
+
+	r.MerchantGraphql.Cache.SetCachedMerchant(ctx, so)
 
 	return so, nil
 }
@@ -185,17 +253,26 @@ func (r *queryResolver) FindByAPIKey(ctx context.Context, input model.FindByAPIK
 		return nil, fmt.Errorf("api key is required")
 	}
 
+	cachedData, found := r.MerchantGraphql.Cache.GetCachedMerchantByApiKey(ctx, apiKey)
+	if found {
+		return cachedData, nil
+	}
+
 	merchant, errResp := r.MerchantGraphql.MerchantClient.FindByApiKey(ctx, &pb.FindByApiKeyRequest{ApiKey: apiKey})
 	if errResp != nil {
 		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
 	}
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponseMerchant(merchant)
+
+	r.MerchantGraphql.Cache.SetCachedMerchantByApiKey(ctx, apiKey, so)
+
 	return so, nil
 }
 
 // FindAllTransactionMerchant is the resolver for the findAllTransactionMerchant field.
 func (r *queryResolver) FindAllTransactionMerchant(ctx context.Context, input *model.FindAllMerchantInput) (*model.APIResponseMerchantTransactionPagination, error) {
+	// Normalize input for consistent caching and backend request
 	page := int32(*input.Page)
 	pageSize := int32(*input.PageSize)
 	search := input.Search
@@ -205,6 +282,17 @@ func (r *queryResolver) FindAllTransactionMerchant(ctx context.Context, input *m
 	}
 	if pageSize <= 0 {
 		pageSize = 10
+	}
+
+	normalizedInput := &model.FindAllMerchantInput{
+		Page:     &page,
+		PageSize: &pageSize,
+		Search:   search,
+	}
+
+	cachedData, found := r.MerchantGraphql.Cache.GetCacheAllMerchantTransactions(ctx, normalizedInput)
+	if found {
+		return cachedData, nil
 	}
 
 	req := &pb.FindAllMerchantRequest{
@@ -220,11 +308,14 @@ func (r *queryResolver) FindAllTransactionMerchant(ctx context.Context, input *m
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponsePaginationTransaction(res)
 
+	r.MerchantGraphql.Cache.SetCacheAllMerchantTransactions(ctx, normalizedInput, so)
+
 	return so, nil
 }
 
 // FindAllTransactionByMerchant is the resolver for the findAllTransactionByMerchant field.
 func (r *queryResolver) FindAllTransactionByMerchant(ctx context.Context, input *model.FindAllMerchantTransactionInput) (*model.APIResponseMerchantTransactionPagination, error) {
+	// Normalize input for consistent caching and backend request
 	page := int32(*input.Page)
 	pageSize := int32(*input.PageSize)
 	search := input.Search
@@ -235,6 +326,18 @@ func (r *queryResolver) FindAllTransactionByMerchant(ctx context.Context, input 
 	}
 	if pageSize <= 0 {
 		pageSize = 10
+	}
+
+	normalizedInput := &model.FindAllMerchantTransactionInput{
+		Page:       &page,
+		PageSize:   &pageSize,
+		Search:     search,
+		MerchantID: &merchantId,
+	}
+
+	cachedData, found := r.MerchantGraphql.Cache.GetCacheMerchantTransactions(ctx, normalizedInput)
+	if found {
+		return cachedData, nil
 	}
 
 	req := &pb.FindAllMerchantTransaction{
@@ -251,11 +354,14 @@ func (r *queryResolver) FindAllTransactionByMerchant(ctx context.Context, input 
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponsePaginationTransaction(res)
 
+	r.MerchantGraphql.Cache.SetCacheMerchantTransactions(ctx, normalizedInput, so)
+
 	return so, nil
 }
 
 // FindAllTransactionByApikey is the resolver for the findAllTransactionByApikey field.
 func (r *queryResolver) FindAllTransactionByApikey(ctx context.Context, input *model.FindAllMerchantApikeyInput) (*model.APIResponseMerchantTransactionPagination, error) {
+	// Normalize input for consistent caching and backend request
 	page := int32(*input.Page)
 	pageSize := int32(*input.PageSize)
 	search := input.Search
@@ -266,6 +372,18 @@ func (r *queryResolver) FindAllTransactionByApikey(ctx context.Context, input *m
 	}
 	if pageSize <= 0 {
 		pageSize = 10
+	}
+
+	normalizedInput := &model.FindAllMerchantApikeyInput{
+		Page:     &page,
+		PageSize: &pageSize,
+		Search:   search,
+		APIKey:   apikey,
+	}
+
+	cachedData, found := r.MerchantGraphql.Cache.GetCacheMerchantTransactionApikey(ctx, normalizedInput)
+	if found {
+		return cachedData, nil
 	}
 
 	req := &pb.FindAllMerchantApikey{
@@ -282,28 +400,38 @@ func (r *queryResolver) FindAllTransactionByApikey(ctx context.Context, input *m
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponsePaginationTransaction(res)
 
+	r.MerchantGraphql.Cache.SetCacheMerchantTransactionApikey(ctx, normalizedInput, so)
+
 	return so, nil
 }
 
 // FindByMerchantUserID is the resolver for the findByMerchantUserId field.
 func (r *queryResolver) FindByMerchantUserID(ctx context.Context, input model.FindByMerchantUserIDInput) (*model.APIResponsesMerchant, error) {
-	id := int32(input.UserID)
-	if id == 0 {
+	userId := int(input.UserID)
+	if userId == 0 {
 		return nil, fmt.Errorf("invalid Merchant ID")
 	}
 
-	merchant, err := r.MerchantGraphql.MerchantClient.FindByMerchantUserId(ctx, &pb.FindByMerchantUserIdRequest{UserId: id})
+	cachedData, found := r.MerchantGraphql.Cache.GetCachedMerchantsByUserId(ctx, userId)
+	if found {
+		return cachedData, nil
+	}
+
+	merchant, err := r.MerchantGraphql.MerchantClient.FindByMerchantUserId(ctx, &pb.FindByMerchantUserIdRequest{UserId: int32(userId)})
 	if err != nil {
 		return nil, response.ToGraphqlErrorFromErrorResponse(err)
 	}
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponsesMerchant(merchant)
 
+	r.MerchantGraphql.Cache.SetCachedMerchantsByUserId(ctx, userId, so)
+
 	return so, nil
 }
 
 // FindByActive is the resolver for the findByActive field.
 func (r *queryResolver) FindByActive(ctx context.Context, input *model.FindAllMerchantInput) (*model.APIResponseMerchantDeleteAtPagination, error) {
+	// Normalize input for consistent caching and backend request
 	page := int32(*input.Page)
 	pageSize := int32(*input.PageSize)
 	search := input.Search
@@ -313,6 +441,17 @@ func (r *queryResolver) FindByActive(ctx context.Context, input *model.FindAllMe
 	}
 	if pageSize <= 0 {
 		pageSize = 10
+	}
+
+	normalizedInput := &model.FindAllMerchantInput{
+		Page:     &page,
+		PageSize: &pageSize,
+		Search:   search,
+	}
+
+	cachedData, found := r.MerchantGraphql.Cache.GetCachedMerchantActive(ctx, normalizedInput)
+	if found {
+		return cachedData, nil
 	}
 
 	req := &pb.FindAllMerchantRequest{
@@ -328,11 +467,14 @@ func (r *queryResolver) FindByActive(ctx context.Context, input *model.FindAllMe
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponsePaginationMerchantDeleteAt(res)
 
+	r.MerchantGraphql.Cache.SetCachedMerchantActive(ctx, normalizedInput, so)
+
 	return so, nil
 }
 
 // FindByTrashed is the resolver for the findByTrashed field.
 func (r *queryResolver) FindByTrashed(ctx context.Context, input *model.FindAllMerchantInput) (*model.APIResponseMerchantDeleteAtPagination, error) {
+	// Normalize input for consistent caching and backend request
 	page := int32(*input.Page)
 	pageSize := int32(*input.PageSize)
 	search := input.Search
@@ -342,6 +484,17 @@ func (r *queryResolver) FindByTrashed(ctx context.Context, input *model.FindAllM
 	}
 	if pageSize <= 0 {
 		pageSize = 10
+	}
+
+	normalizedInput := &model.FindAllMerchantInput{
+		Page:     &page,
+		PageSize: &pageSize,
+		Search:   search,
+	}
+
+	cachedData, found := r.MerchantGraphql.Cache.GetCachedMerchantTrashed(ctx, normalizedInput)
+	if found {
+		return cachedData, nil
 	}
 
 	req := &pb.FindAllMerchantRequest{
@@ -357,479 +510,619 @@ func (r *queryResolver) FindByTrashed(ctx context.Context, input *model.FindAllM
 
 	so := r.MerchantGraphql.Mapping.ToGraphqlResponsePaginationMerchantDeleteAt(res)
 
+	r.MerchantGraphql.Cache.SetCachedMerchantTrashed(ctx, normalizedInput, so)
+
 	return so, nil
 }
 
 // FindMonthlyPaymentMethodsMerchant is the resolver for the findMonthlyPaymentMethodsMerchant field.
 func (r *queryResolver) FindMonthlyPaymentMethodsMerchant(ctx context.Context, input model.FindYearMerchantInput) (*model.APIResponseMerchantMonthlyPaymentMethod, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyPaymentMethodsMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyPaymentMethod, error) {
+		year := int(input.Year)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyPaymentMethodsMerchant(ctx, &pb.FindYearMerchant{
-		Year: year,
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyPaymentMethodsMerchantCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyPaymentMethodsMerchant(ctx, &pb.FindYearMerchant{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyPaymentMethodsMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyPaymentMethods(res)
+
+		r.MerchantGraphql.Cache.SetMonthlyPaymentMethodsMerchantCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyPaymentMethods(res)
-
-	return so, nil
 }
 
 // FindYearlyPaymentMethodMerchant is the resolver for the findYearlyPaymentMethodMerchant field.
 func (r *queryResolver) FindYearlyPaymentMethodMerchant(ctx context.Context, input model.FindYearMerchantInput) (*model.APIResponseMerchantYearlyPaymentMethod, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyPaymentMethodMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyPaymentMethod, error) {
+		year := int(input.Year)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyPaymentMethodMerchant(ctx, &pb.FindYearMerchant{
-		Year: year,
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyPaymentMethodMerchantCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyPaymentMethodMerchant(ctx, &pb.FindYearMerchant{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyPaymentMethodMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyPaymentMethods(res)
+
+		r.MerchantGraphql.Cache.SetYearlyPaymentMethodMerchantCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyPaymentMethods(res)
-
-	return so, nil
 }
 
 // FindMonthlyAmountMerchant is the resolver for the findMonthlyAmountMerchant field.
 func (r *queryResolver) FindMonthlyAmountMerchant(ctx context.Context, input model.FindYearMerchantInput) (*model.APIResponseMerchantMonthlyAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyAmountMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyAmount, error) {
+		year := int(input.Year)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyAmountMerchant(ctx, &pb.FindYearMerchant{
-		Year: year,
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyAmountMerchantCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyAmountMerchant(ctx, &pb.FindYearMerchant{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyAmountMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyAmounts(res)
+
+		r.MerchantGraphql.Cache.SetMonthlyAmountMerchantCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyAmounts(res)
-
-	return so, nil
 }
 
 // FindYearlyAmountMerchant is the resolver for the findYearlyAmountMerchant field.
 func (r *queryResolver) FindYearlyAmountMerchant(ctx context.Context, input model.FindYearMerchantInput) (*model.APIResponseMerchantYearlyAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyAmountMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyAmount, error) {
+		year := int(input.Year)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyAmountMerchant(ctx, &pb.FindYearMerchant{
-		Year: year,
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyAmountMerchantCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyAmountMerchant(ctx, &pb.FindYearMerchant{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyAmountMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyAmounts(res)
+
+		r.MerchantGraphql.Cache.SetYearlyAmountMerchantCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyAmounts(res)
-
-	return so, nil
 }
 
 // FindMonthlyTotalAmountMerchant is the resolver for the findMonthlyTotalAmountMerchant field.
 func (r *queryResolver) FindMonthlyTotalAmountMerchant(ctx context.Context, input model.FindYearMerchantInput) (*model.APIResponseMerchantMonthlyTotalAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTotalAmountMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyTotalAmount, error) {
+		year := int(input.Year)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyTotalAmountMerchant(ctx, &pb.FindYearMerchant{
-		Year: year,
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyTotalAmountMerchantCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyTotalAmountMerchant(ctx, &pb.FindYearMerchant{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTotalAmountMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyTotalAmounts(res)
+
+		r.MerchantGraphql.Cache.SetMonthlyTotalAmountMerchantCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyTotalAmounts(res)
-
-	return so, nil
 }
 
 // FindYearlyTotalAmountMerchant is the resolver for the findYearlyTotalAmountMerchant field.
 func (r *queryResolver) FindYearlyTotalAmountMerchant(ctx context.Context, input model.FindYearMerchantInput) (*model.APIResponseMerchantYearlyTotalAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTotalAmountMerchant", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyTotalAmount, error) {
+		year := int(input.Year)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyTotalAmountMerchant(ctx, &pb.FindYearMerchant{
-		Year: year,
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyTotalAmountMerchantCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyTotalAmountMerchant(ctx, &pb.FindYearMerchant{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTotalAmountMerchant")
+		}
+
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyTotalAmounts(res)
+
+		r.MerchantGraphql.Cache.SetYearlyTotalAmountMerchantCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyTotalAmounts(res)
-
-	return so, nil
 }
 
 // FindMonthlyPaymentMethodByMerchants is the resolver for the findMonthlyPaymentMethodByMerchants field.
 func (r *queryResolver) FindMonthlyPaymentMethodByMerchants(ctx context.Context, input model.FindYearMerchantByIDInput) (*model.APIResponseMerchantMonthlyPaymentMethod, error) {
-	year := int32(input.Year)
-	merchantId := int32(input.MerchantID)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyPaymentMethodByMerchants", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyPaymentMethod, error) {
+		year := int32(input.Year)
+		merchantId := int32(input.MerchantID)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if merchantId <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	if merchantId <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyPaymentMethodByMerchantsCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	req := &pb.FindYearMerchantById{
-		MerchantId: merchantId,
-		Year:       year,
-	}
+		req := &pb.FindYearMerchantById{
+			MerchantId: merchantId,
+			Year:       year,
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyPaymentMethodByMerchants(ctx, req)
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyPaymentMethodByMerchants(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyPaymentMethodByMerchants")
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyPaymentMethods(res)
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyPaymentMethods(res)
+		r.MerchantGraphql.Cache.SetMonthlyPaymentMethodByMerchantsCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindYearlyPaymentMethodByMerchants is the resolver for the findYearlyPaymentMethodByMerchants field.
 func (r *queryResolver) FindYearlyPaymentMethodByMerchants(ctx context.Context, input model.FindYearMerchantByIDInput) (*model.APIResponseMerchantYearlyPaymentMethod, error) {
-	year := int32(input.Year)
-	merchantId := int32(input.MerchantID)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyPaymentMethodByMerchants", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyPaymentMethod, error) {
+		year := int32(input.Year)
+		merchantId := int32(input.MerchantID)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if merchantId <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	if merchantId <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyPaymentMethodByMerchantsCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	req := &pb.FindYearMerchantById{
-		MerchantId: merchantId,
-		Year:       year,
-	}
+		req := &pb.FindYearMerchantById{
+			MerchantId: merchantId,
+			Year:       year,
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyPaymentMethodByMerchants(ctx, req)
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyPaymentMethodByMerchants(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyPaymentMethodByMerchants")
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyPaymentMethods(res)
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyPaymentMethods(res)
+		r.MerchantGraphql.Cache.SetYearlyPaymentMethodByMerchantsCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindMonthlyAmountByMerchants is the resolver for the findMonthlyAmountByMerchants field.
 func (r *queryResolver) FindMonthlyAmountByMerchants(ctx context.Context, input model.FindYearMerchantByIDInput) (*model.APIResponseMerchantMonthlyAmount, error) {
-	year := int32(input.Year)
-	merchantId := int32(input.MerchantID)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyAmountByMerchants", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyAmount, error) {
+		year := int32(input.Year)
+		merchantId := int32(input.MerchantID)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if merchantId <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	if merchantId <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyAmountByMerchantsCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	req := &pb.FindYearMerchantById{
-		MerchantId: merchantId,
-		Year:       year,
-	}
+		req := &pb.FindYearMerchantById{
+			MerchantId: merchantId,
+			Year:       year,
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyAmountByMerchants(ctx, req)
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyAmountByMerchants(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyAmountByMerchants")
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyAmounts(res)
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyAmounts(res)
+		r.MerchantGraphql.Cache.SetMonthlyAmountByMerchantsCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindYearlyAmountByMerchants is the resolver for the findYearlyAmountByMerchants field.
 func (r *queryResolver) FindYearlyAmountByMerchants(ctx context.Context, input model.FindYearMerchantByIDInput) (*model.APIResponseMerchantYearlyAmount, error) {
-	year := int32(input.Year)
-	merchantId := int32(input.MerchantID)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyAmountByMerchants", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyAmount, error) {
+		year := int32(input.Year)
+		merchantId := int32(input.MerchantID)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if merchantId <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	if merchantId <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyAmountByMerchantsCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	req := &pb.FindYearMerchantById{
-		MerchantId: merchantId,
-		Year:       year,
-	}
+		req := &pb.FindYearMerchantById{
+			MerchantId: merchantId,
+			Year:       year,
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyAmountByMerchants(ctx, req)
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyAmountByMerchants(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyAmountByMerchants")
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyAmounts(res)
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyAmounts(res)
+		r.MerchantGraphql.Cache.SetYearlyAmountByMerchantsCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindMonthlyTotalAmountByMerchants is the resolver for the findMonthlyTotalAmountByMerchants field.
 func (r *queryResolver) FindMonthlyTotalAmountByMerchants(ctx context.Context, input model.FindYearMerchantByIDInput) (*model.APIResponseMerchantMonthlyTotalAmount, error) {
-	year := int32(input.Year)
-	merchantId := int32(input.MerchantID)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTotalAmountByMerchants", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyTotalAmount, error) {
+		year := int32(input.Year)
+		merchantId := int32(input.MerchantID)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if merchantId <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	if merchantId <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyTotalAmountByMerchantsCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	req := &pb.FindYearMerchantById{
-		MerchantId: merchantId,
-		Year:       year,
-	}
+		req := &pb.FindYearMerchantById{
+			MerchantId: merchantId,
+			Year:       year,
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyTotalAmountByMerchants(ctx, req)
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyTotalAmountByMerchants(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTotalAmountByMerchants")
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyTotalAmounts(res)
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyTotalAmounts(res)
+		r.MerchantGraphql.Cache.SetMonthlyTotalAmountByMerchantsCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindYearlyTotalAmountByMerchants is the resolver for the findYearlyTotalAmountByMerchants field.
 func (r *queryResolver) FindYearlyTotalAmountByMerchants(ctx context.Context, input model.FindYearMerchantByIDInput) (*model.APIResponseMerchantYearlyTotalAmount, error) {
-	year := int32(input.Year)
-	merchantId := int32(input.MerchantID)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTotalAmountByMerchants", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyTotalAmount, error) {
+		year := int32(input.Year)
+		merchantId := int32(input.MerchantID)
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if merchantId <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	if merchantId <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidID
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyTotalAmountByMerchantsCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	req := &pb.FindYearMerchantById{
-		MerchantId: merchantId,
-		Year:       year,
-	}
+		req := &pb.FindYearMerchantById{
+			MerchantId: merchantId,
+			Year:       year,
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyTotalAmountByMerchants(ctx, req)
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyTotalAmountByMerchants(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTotalAmountByMerchants")
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyTotalAmounts(res)
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyTotalAmounts(res)
+		r.MerchantGraphql.Cache.SetYearlyTotalAmountByMerchantsCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindMonthlyPaymentMethodByApikey is the resolver for the findMonthlyPaymentMethodByApikey field.
 func (r *queryResolver) FindMonthlyPaymentMethodByApikey(ctx context.Context, input model.FindYearMerchantByApikeyInput) (*model.APIResponseMerchantMonthlyPaymentMethod, error) {
-	year := int32(input.Year)
-	apiKey := input.APIKey
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyPaymentMethodByApikey", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyPaymentMethod, error) {
+		year := int32(input.Year)
+		apiKey := input.APIKey
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if apiKey == "" {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidApiKey
-	}
+		if apiKey == "" {
+			return nil, errors.NewBadRequestError("invalid request: API key cannot be empty")
+		}
 
-	req := &pb.FindYearMerchantByApikey{
-		ApiKey: apiKey,
-		Year:   year,
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyPaymentMethodByApikeysCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyPaymentMethodByApikey(ctx, req)
+		req := &pb.FindYearMerchantByApikey{
+			ApiKey: apiKey,
+			Year:   year,
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyPaymentMethodByApikey(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyPaymentMethodByApikey")
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyPaymentMethods(res)
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyPaymentMethods(res)
 
-	return so, nil
+		r.MerchantGraphql.Cache.SetMonthlyPaymentMethodByApikeysCache(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyPaymentMethodByApikey is the resolver for the findYearlyPaymentMethodByApikey field.
 func (r *queryResolver) FindYearlyPaymentMethodByApikey(ctx context.Context, input model.FindYearMerchantByApikeyInput) (*model.APIResponseMerchantYearlyPaymentMethod, error) {
-	year := int32(input.Year)
-	apiKey := input.APIKey
+	return ResolverHandle(r.ResolverHandle, "FindYearlyPaymentMethodByApikey", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyPaymentMethod, error) {
+		year := int32(input.Year)
+		apiKey := input.APIKey
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if apiKey == "" {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidApiKey
-	}
+		if apiKey == "" {
+			return nil, errors.NewBadRequestError("invalid request: API key cannot be empty")
+		}
 
-	req := &pb.FindYearMerchantByApikey{
-		ApiKey: apiKey,
-		Year:   year,
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyPaymentMethodByApikeysCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyPaymentMethodByApikey(ctx, req)
+		req := &pb.FindYearMerchantByApikey{
+			ApiKey: apiKey,
+			Year:   year,
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyPaymentMethodByApikey(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyPaymentMethodByApikey")
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyPaymentMethods(res)
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyPaymentMethods(res)
 
-	return so, nil
+		r.MerchantGraphql.Cache.SetYearlyPaymentMethodByApikeysCache(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindMonthlyAmountByApikey is the resolver for the findMonthlyAmountByApikey field.
 func (r *queryResolver) FindMonthlyAmountByApikey(ctx context.Context, input model.FindYearMerchantByApikeyInput) (*model.APIResponseMerchantMonthlyAmount, error) {
-	year := int32(input.Year)
-	apiKey := input.APIKey
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyAmountByApikey", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyAmount, error) {
+		year := int32(input.Year)
+		apiKey := input.APIKey
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if apiKey == "" {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidApiKey
-	}
+		if apiKey == "" {
+			return nil, errors.NewBadRequestError("invalid request: API key cannot be empty")
+		}
 
-	req := &pb.FindYearMerchantByApikey{
-		ApiKey: apiKey,
-		Year:   year,
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyAmountByApikeysCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyAmountByApikey(ctx, req)
+		req := &pb.FindYearMerchantByApikey{
+			ApiKey: apiKey,
+			Year:   year,
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyAmountByApikey(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyAmountByApikey")
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyAmounts(res)
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyAmounts(res)
 
-	return so, nil
+		r.MerchantGraphql.Cache.SetMonthlyAmountByApikeysCache(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyAmountByApikey is the resolver for the findYearlyAmountByApikey field.
 func (r *queryResolver) FindYearlyAmountByApikey(ctx context.Context, input model.FindYearMerchantByApikeyInput) (*model.APIResponseMerchantYearlyAmount, error) {
-	year := int32(input.Year)
-	apiKey := input.APIKey
+	return ResolverHandle(r.ResolverHandle, "FindYearlyAmountByApikey", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyAmount, error) {
+		year := int32(input.Year)
+		apiKey := input.APIKey
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if apiKey == "" {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidApiKey
-	}
+		if apiKey == "" {
+			return nil, errors.NewBadRequestError("invalid request: API key cannot be empty")
+		}
 
-	req := &pb.FindYearMerchantByApikey{
-		ApiKey: apiKey,
-		Year:   year,
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyAmountByApikeysCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyAmountByApikey(ctx, req)
+		req := &pb.FindYearMerchantByApikey{
+			ApiKey: apiKey,
+			Year:   year,
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyAmountByApikey(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyAmountByApikey")
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyAmounts(res)
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyAmounts(res)
 
-	return so, nil
+		r.MerchantGraphql.Cache.SetYearlyAmountByApikeysCache(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindMonthlyTotalAmountByApikey is the resolver for the findMonthlyTotalAmountByApikey field.
 func (r *queryResolver) FindMonthlyTotalAmountByApikey(ctx context.Context, input model.FindYearMerchantByApikeyInput) (*model.APIResponseMerchantMonthlyTotalAmount, error) {
-	year := int32(input.Year)
-	apiKey := input.APIKey
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTotalAmountByApikey", ctx, func(ctx context.Context) (*model.APIResponseMerchantMonthlyTotalAmount, error) {
+		year := int32(input.Year)
+		apiKey := input.APIKey
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if apiKey == "" {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidApiKey
-	}
+		if apiKey == "" {
+			return nil, errors.NewBadRequestError("invalid request: API key cannot be empty")
+		}
 
-	req := &pb.FindYearMerchantByApikey{
-		ApiKey: apiKey,
-		Year:   year,
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetMonthlyTotalAmountByApikeysCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindMonthlyTotalAmountByApikey(ctx, req)
+		req := &pb.FindYearMerchantByApikey{
+			ApiKey: apiKey,
+			Year:   year,
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		res, err := r.MerchantGraphql.MerchantClient.FindMonthlyTotalAmountByApikey(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTotalAmountByApikey")
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyTotalAmounts(res)
+		so := r.MerchantGraphql.Mapping.ToGraphqlMonthlyTotalAmounts(res)
 
-	return so, nil
+		r.MerchantGraphql.Cache.SetMonthlyTotalAmountByApikeysCache(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyTotalAmountByApikey is the resolver for the findYearlyTotalAmountByApikey field.
 func (r *queryResolver) FindYearlyTotalAmountByApikey(ctx context.Context, input model.FindYearMerchantByApikeyInput) (*model.APIResponseMerchantYearlyTotalAmount, error) {
-	year := int32(input.Year)
-	apiKey := input.APIKey
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTotalAmountByApikey", ctx, func(ctx context.Context) (*model.APIResponseMerchantYearlyTotalAmount, error) {
+		year := int32(input.Year)
+		apiKey := input.APIKey
 
-	if year <= 0 {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if apiKey == "" {
-		return nil, merchant_errors.ErrGraphqlMerchantInvalidApiKey
-	}
+		if apiKey == "" {
+			return nil, errors.NewBadRequestError("invalid request: API key cannot be empty")
+		}
 
-	req := &pb.FindYearMerchantByApikey{
-		ApiKey: apiKey,
-		Year:   year,
-	}
+		cachedData, found := r.MerchantGraphql.Cache.GetYearlyTotalAmountByApikeysCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, errResp := r.MerchantGraphql.MerchantClient.FindYearlyTotalAmountByApikey(ctx, req)
+		req := &pb.FindYearMerchantByApikey{
+			ApiKey: apiKey,
+			Year:   year,
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		res, err := r.MerchantGraphql.MerchantClient.FindYearlyTotalAmountByApikey(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTotalAmountByApikey")
+		}
 
-	so := r.MerchantGraphql.Mapping.ToGraphqlYearlyTotalAmounts(res)
+		so := r.MerchantGraphql.Mapping.ToGraphqlYearlyTotalAmounts(res)
 
-	return so, nil
+		r.MerchantGraphql.Cache.SetYearlyTotalAmountByApikeysCache(ctx, &input, so)
+
+		return so, nil
+	})
 }

@@ -7,358 +7,501 @@ package graph
 import (
 	"context"
 
-	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/response"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/requests"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/model"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
-	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors/saldo_errors"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // CreateSaldo is the resolver for the createSaldo field.
 func (r *mutationResolver) CreateSaldo(ctx context.Context, input model.CreateSaldoInput) (*model.APIResponseSaldoResponse, error) {
-	request := &pb.CreateSaldoRequest{
-		CardNumber:   input.CardNumber,
-		TotalBalance: int32(input.TotalBalance),
-	}
+	return ResolverHandle(r.ResolverHandle, "CreateSaldo", ctx, func(ctx context.Context) (*model.APIResponseSaldoResponse, error) {
+		request := requests.CreateSaldoRequest{
+			CardNumber:   input.CardNumber,
+			TotalBalance: int(input.TotalBalance),
+		}
 
-	saldo, err := r.SaldoGraphql.SaldoClient.CreateSaldo(ctx, request)
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		reqpb := &pb.CreateSaldoRequest{
+			CardNumber:   request.CardNumber,
+			TotalBalance: int32(request.TotalBalance),
+		}
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldo(saldo)
+		saldo, err := r.SaldoGraphql.SaldoClient.CreateSaldo(ctx, reqpb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "CreateSaldo")
+		}
 
-	return so, nil
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldo(saldo)
+		return so, nil
+	})
 }
 
 // UpdateSaldo is the resolver for the updateSaldo field.
 func (r *mutationResolver) UpdateSaldo(ctx context.Context, input model.UpdateSaldoInput) (*model.APIResponseSaldoResponse, error) {
-	id := int32(input.ID)
+	return ResolverHandle(r.ResolverHandle, "UpdateSaldo", ctx, func(ctx context.Context) (*model.APIResponseSaldoResponse, error) {
+		id := int(input.ID)
 
-	if id == 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidID
-	}
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: saldo ID cannot be zero")
+		}
 
-	request := &pb.UpdateSaldoRequest{
-		SaldoId:      id,
-		CardNumber:   *input.CardNumber,
-		TotalBalance: int32(*input.TotalBalance),
-	}
+		request := requests.UpdateSaldoRequest{
+			SaldoID:      &id,
+			CardNumber:   *input.CardNumber,
+			TotalBalance: int(*input.TotalBalance),
+		}
 
-	saldo, err := r.SaldoGraphql.SaldoClient.UpdateSaldo(ctx, request)
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		reqPb := &pb.UpdateSaldoRequest{
+			SaldoId:      int32(*request.SaldoID),
+			CardNumber:   request.CardNumber,
+			TotalBalance: int32(request.TotalBalance),
+		}
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldo(saldo)
+		saldo, err := r.SaldoGraphql.SaldoClient.UpdateSaldo(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "UpdateSaldo")
+		}
 
-	return so, nil
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldo(saldo)
+
+		r.SaldoGraphql.Cache.DeleteSaldoCache(ctx, id)
+
+		return so, nil
+	})
 }
 
 // TrashedSaldo is the resolver for the trashedSaldo field.
 func (r *mutationResolver) TrashedSaldo(ctx context.Context, input model.FindByIDSaldoInput) (*model.APIResponseSaldoResponseDeleteAt, error) {
-	id := int32(input.ID)
+	return ResolverHandle(r.ResolverHandle, "TrashedSaldo", ctx, func(ctx context.Context) (*model.APIResponseSaldoResponseDeleteAt, error) {
+		id := int32(input.ID)
 
-	if id == 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidID
-	}
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: saldo ID cannot be zero")
+		}
 
-	saldo, err := r.SaldoGraphql.SaldoClient.TrashedSaldo(ctx, &pb.FindByIdSaldoRequest{SaldoId: id})
+		saldo, err := r.SaldoGraphql.SaldoClient.TrashedSaldo(ctx, &pb.FindByIdSaldoRequest{SaldoId: id})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "TrashedSaldo")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldoDeleteAt(saldo)
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldoDeleteAt(saldo)
+		r.SaldoGraphql.Cache.DeleteSaldoCache(ctx, int(id))
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // RestoreSaldo is the resolver for the restoreSaldo field.
 func (r *mutationResolver) RestoreSaldo(ctx context.Context, input model.FindByIDSaldoInput) (*model.APIResponseSaldoResponseDeleteAt, error) {
-	id := int32(input.ID)
+	return ResolverHandle(r.ResolverHandle, "RestoreSaldo", ctx, func(ctx context.Context) (*model.APIResponseSaldoResponseDeleteAt, error) {
+		id := int32(input.ID)
 
-	if id == 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidID
-	}
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: saldo ID cannot be zero")
+		}
 
-	saldo, err := r.SaldoGraphql.SaldoClient.RestoreSaldo(ctx, &pb.FindByIdSaldoRequest{SaldoId: id})
+		saldo, err := r.SaldoGraphql.SaldoClient.RestoreSaldo(ctx, &pb.FindByIdSaldoRequest{SaldoId: id})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreSaldo")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldoDeleteAt(saldo)
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldoDeleteAt(saldo)
+		r.SaldoGraphql.Cache.DeleteSaldoCache(ctx, int(id))
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // DeleteSaldoPermanent is the resolver for the deleteSaldoPermanent field.
 func (r *mutationResolver) DeleteSaldoPermanent(ctx context.Context, input model.FindByIDSaldoInput) (*model.APIResponseSaldoDelete, error) {
-	id := int32(input.ID)
+	return ResolverHandle(r.ResolverHandle, "DeleteSaldoPermanent", ctx, func(ctx context.Context) (*model.APIResponseSaldoDelete, error) {
+		id := int32(input.ID)
 
-	if id == 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidID
-	}
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: saldo ID cannot be zero")
+		}
 
-	res, err := r.SaldoGraphql.SaldoClient.DeleteSaldoPermanent(ctx, &pb.FindByIdSaldoRequest{
-		SaldoId: id,
+		res, err := r.SaldoGraphql.SaldoClient.DeleteSaldoPermanent(ctx, &pb.FindByIdSaldoRequest{
+			SaldoId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteSaldoPermanent")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseDelete(res)
+
+		r.SaldoGraphql.Cache.DeleteSaldoCache(ctx, int(id))
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseDelete(res)
-
-	return so, nil
 }
 
 // RestoreAllSaldo is the resolver for the restoreAllSaldo field.
 func (r *mutationResolver) RestoreAllSaldo(ctx context.Context) (*model.APIResponseSaldoAll, error) {
-	res, errResp := r.SaldoGraphql.SaldoClient.RestoreAllSaldo(ctx, &emptypb.Empty{})
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+	return ResolverHandle(r.ResolverHandle, "RestoreAllSaldo", ctx, func(ctx context.Context) (*model.APIResponseSaldoAll, error) {
+		res, err := r.SaldoGraphql.SaldoClient.RestoreAllSaldo(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreAllSaldo")
+		}
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseAll(res)
-
-	return so, nil
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseAll(res)
+		return so, nil
+	})
 }
 
 // DeleteAllSaldoPermanent is the resolver for the deleteAllSaldoPermanent field.
 func (r *mutationResolver) DeleteAllSaldoPermanent(ctx context.Context) (*model.APIResponseSaldoAll, error) {
-	res, errResp := r.SaldoGraphql.SaldoClient.DeleteAllSaldoPermanent(ctx, &emptypb.Empty{})
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+	return ResolverHandle(r.ResolverHandle, "DeleteAllSaldoPermanent", ctx, func(ctx context.Context) (*model.APIResponseSaldoAll, error) {
+		res, err := r.SaldoGraphql.SaldoClient.DeleteAllSaldoPermanent(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteAllSaldoPermanent")
+		}
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseAll(res)
-
-	return so, nil
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseAll(res)
+		return so, nil
+	})
 }
 
 // FindAllSaldo is the resolver for the findAllSaldo field.
 func (r *queryResolver) FindAllSaldo(ctx context.Context, input *model.FindAllSaldoInput) (*model.APIResponsePaginationSaldo, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindAllSaldo", ctx, func(ctx context.Context) (*model.APIResponsePaginationSaldo, error) {
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	reqService := &pb.FindAllSaldoRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	saldos, errResp := r.SaldoGraphql.SaldoClient.FindAllSaldo(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		cachedData, found := r.SaldoGraphql.Cache.GetCachedSaldos(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponsePaginationSaldo(saldos)
+		reqService := &pb.FindAllSaldoRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
 
-	return so, nil
+		saldos, err := r.SaldoGraphql.SaldoClient.FindAllSaldo(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindAllSaldo")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponsePaginationSaldo(saldos)
+
+		r.SaldoGraphql.Cache.SetCachedSaldos(ctx, input, so)
+
+		return so, nil
+	})
 }
 
 // FindByIDSaldo is the resolver for the findByIdSaldo field.
 func (r *queryResolver) FindByIDSaldo(ctx context.Context, input model.FindByIDSaldoInput) (*model.APIResponseSaldoResponse, error) {
-	id := int32(input.ID)
+	return ResolverHandle(r.ResolverHandle, "FindByIDSaldo", ctx, func(ctx context.Context) (*model.APIResponseSaldoResponse, error) {
+		id := int(input.ID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: saldo ID cannot be zero")
+		}
 
-	if id == 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidID
-	}
+		cachedData, found := r.SaldoGraphql.Cache.GetCachedSaldoById(ctx, id)
+		if found {
+			return cachedData, nil
+		}
 
-	saldo, err := r.SaldoGraphql.SaldoClient.FindByIdSaldo(ctx, &pb.FindByIdSaldoRequest{SaldoId: id})
+		saldo, err := r.SaldoGraphql.SaldoClient.FindByIdSaldo(ctx, &pb.FindByIdSaldoRequest{SaldoId: int32(id)})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByIDSaldo")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldo(saldo)
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldo(saldo)
+		r.SaldoGraphql.Cache.SetCachedSaldoById(ctx, id, so)
 
-	return so, nil
-}
-
-// FindMonthlyTotalSaldoBalance is the resolver for the findMonthlyTotalSaldoBalance field.
-func (r *queryResolver) FindMonthlyTotalSaldoBalance(ctx context.Context, input model.FindMonthlySaldoTotalBalanceInput) (*model.APIResponseMonthTotalSaldo, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-
-	if year <= 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidYear
-	}
-
-	if month <= 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidMonth
-	}
-
-	reqService := &pb.FindMonthlySaldoTotalBalance{
-		Year:  year,
-		Month: month,
-	}
-
-	res, err := r.SaldoGraphql.SaldoClient.FindMonthlyTotalSaldoBalance(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseMonthTotalSaldo(res)
-
-	return so, nil
-}
-
-// FindYearTotalSaldoBalance is the resolver for the findYearTotalSaldoBalance field.
-func (r *queryResolver) FindYearTotalSaldoBalance(ctx context.Context, input model.FindYearlySaldoInput) (*model.APIResponseYearTotalSaldo, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidYear
-	}
-
-	reqService := &pb.FindYearlySaldo{
-		Year: year,
-	}
-
-	res, err := r.SaldoGraphql.SaldoClient.FindYearTotalSaldoBalance(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseYearTotalSaldo(res)
-
-	return so, nil
-}
-
-// FindMonthlySaldoBalances is the resolver for the findMonthlySaldoBalances field.
-func (r *queryResolver) FindMonthlySaldoBalances(ctx context.Context, input model.FindYearlySaldoInput) (*model.APIResponseMonthSaldoBalances, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidYear
-	}
-
-	reqService := &pb.FindYearlySaldo{
-		Year: year,
-	}
-
-	res, err := r.SaldoGraphql.SaldoClient.FindMonthlySaldoBalances(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseMonthSaldoBalances(res)
-
-	return so, nil
-}
-
-// FindYearlySaldoBalances is the resolver for the findYearlySaldoBalances field.
-func (r *queryResolver) FindYearlySaldoBalances(ctx context.Context, input model.FindYearlySaldoInput) (*model.APIResponseYearSaldoBalances, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidYear
-	}
-
-	reqService := &pb.FindYearlySaldo{
-		Year: year,
-	}
-
-	res, err := r.SaldoGraphql.SaldoClient.FindYearlySaldoBalances(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseYearBalance(res)
-
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindByCardNumberSaldo is the resolver for the findByCardNumberSaldo field.
 func (r *queryResolver) FindByCardNumberSaldo(ctx context.Context, cardNumber string) (*model.APIResponseSaldoResponse, error) {
-	if cardNumber == "" {
-		return nil, saldo_errors.ErrGraphqlSaldoInvalidCardNumber
-	}
+	return ResolverHandle(r.ResolverHandle, "FindByCardNumberSaldo", ctx, func(ctx context.Context) (*model.APIResponseSaldoResponse, error) {
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	saldo, err := r.SaldoGraphql.SaldoClient.FindByCardNumber(ctx, &pb.FindByCardNumberRequest{
-		CardNumber: cardNumber,
+		cachedData, found := r.SaldoGraphql.Cache.GetCachedSaldoByCardNumber(ctx, cardNumber)
+		if found {
+			return cachedData, nil
+		}
+
+		saldo, err := r.SaldoGraphql.SaldoClient.FindByCardNumber(ctx, &pb.FindByCardNumberRequest{
+			CardNumber: cardNumber,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByCardNumberSaldo")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldo(saldo)
+
+		r.SaldoGraphql.Cache.SetCachedSaldoByCardNumber(ctx, cardNumber, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponseSaldo(saldo)
-
-	return so, nil
 }
 
 // FindByActiveSaldo is the resolver for the findByActiveSaldo field.
 func (r *queryResolver) FindByActiveSaldo(ctx context.Context, input *model.FindAllSaldoInput) (*model.APIResponsePaginationSaldoDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindByActiveSaldo", ctx, func(ctx context.Context) (*model.APIResponsePaginationSaldoDeleteAt, error) {
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	reqService := &pb.FindAllSaldoRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	saldos, errResp := r.SaldoGraphql.SaldoClient.FindByActive(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponsePaginationSaldoDeleteAt(saldos)
+		cachedData, found := r.SaldoGraphql.Cache.GetCachedSaldoByActive(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		reqService := &pb.FindAllSaldoRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		saldos, err := r.SaldoGraphql.SaldoClient.FindByActive(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByActiveSaldo")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponsePaginationSaldoDeleteAt(saldos)
+
+		r.SaldoGraphql.Cache.SetCachedSaldoByActive(ctx, input, so)
+
+		return so, nil
+	})
 }
 
 // FindByTrashedSaldo is the resolver for the findByTrashedSaldo field.
 func (r *queryResolver) FindByTrashedSaldo(ctx context.Context, input *model.FindAllSaldoInput) (*model.APIResponsePaginationSaldoDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindByTrashedSaldo", ctx, func(ctx context.Context) (*model.APIResponsePaginationSaldoDeleteAt, error) {
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	reqService := &pb.FindAllSaldoRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	saldos, errResp := r.SaldoGraphql.SaldoClient.FindByTrashed(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	so := r.SaldoGraphql.Mapping.ToGraphqlResponsePaginationSaldoDeleteAt(saldos)
+		cachedData, found := r.SaldoGraphql.Cache.GetCachedSaldoByTrashed(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		reqService := &pb.FindAllSaldoRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		saldos, err := r.SaldoGraphql.SaldoClient.FindByTrashed(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByTrashedSaldo")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponsePaginationSaldoDeleteAt(saldos)
+
+		r.SaldoGraphql.Cache.SetCachedSaldoByTrashed(ctx, input, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTotalSaldoBalance is the resolver for the findMonthlyTotalSaldoBalance field.
+func (r *queryResolver) FindMonthlyTotalSaldoBalance(ctx context.Context, input model.FindMonthlySaldoTotalBalanceInput) (*model.APIResponseMonthTotalSaldo, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTotalSaldoBalance", ctx, func(ctx context.Context) (*model.APIResponseMonthTotalSaldo, error) {
+		year := int(input.Year)
+		month := int(input.Month)
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+
+		cachedData, found := r.SaldoGraphql.Cache.GetMonthlyTotalSaldoBalanceCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlySaldoTotalBalance{
+			Year:  int32(year),
+			Month: int32(month),
+		}
+
+		res, err := r.SaldoGraphql.SaldoClient.FindMonthlyTotalSaldoBalance(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTotalSaldoBalance")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseMonthTotalSaldo(res)
+
+		r.SaldoGraphql.Cache.SetMonthlyTotalSaldoCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearTotalSaldoBalance is the resolver for the findYearTotalSaldoBalance field.
+func (r *queryResolver) FindYearTotalSaldoBalance(ctx context.Context, input model.FindYearlySaldoInput) (*model.APIResponseYearTotalSaldo, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearTotalSaldoBalance", ctx, func(ctx context.Context) (*model.APIResponseYearTotalSaldo, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.SaldoGraphql.Cache.GetYearTotalSaldoBalanceCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearlySaldo{
+			Year: int32(year),
+		}
+
+		res, err := r.SaldoGraphql.SaldoClient.FindYearTotalSaldoBalance(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearTotalSaldoBalance")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseYearTotalSaldo(res)
+
+		r.SaldoGraphql.Cache.SetYearTotalSaldoBalanceCache(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlySaldoBalances is the resolver for the findMonthlySaldoBalances field.
+func (r *queryResolver) FindMonthlySaldoBalances(ctx context.Context, input model.FindYearlySaldoInput) (*model.APIResponseMonthSaldoBalances, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlySaldoBalances", ctx, func(ctx context.Context) (*model.APIResponseMonthSaldoBalances, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.SaldoGraphql.Cache.GetMonthlySaldoBalanceCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearlySaldo{
+			Year: int32(year),
+		}
+
+		res, err := r.SaldoGraphql.SaldoClient.FindMonthlySaldoBalances(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlySaldoBalances")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseMonthSaldoBalances(res)
+
+		r.SaldoGraphql.Cache.SetMonthlySaldoBalanceCache(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlySaldoBalances is the resolver for the findYearlySaldoBalances field.
+func (r *queryResolver) FindYearlySaldoBalances(ctx context.Context, input model.FindYearlySaldoInput) (*model.APIResponseYearSaldoBalances, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlySaldoBalances", ctx, func(ctx context.Context) (*model.APIResponseYearSaldoBalances, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.SaldoGraphql.Cache.GetYearlySaldoBalanceCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearlySaldo{
+			Year: int32(year),
+		}
+
+		res, err := r.SaldoGraphql.SaldoClient.FindYearlySaldoBalances(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlySaldoBalances")
+		}
+
+		so := r.SaldoGraphql.Mapping.ToGraphqlResponseYearBalance(res)
+
+		r.SaldoGraphql.Cache.SetYearlySaldoBalanceCache(ctx, year, so)
+
+		return so, nil
+	})
 }

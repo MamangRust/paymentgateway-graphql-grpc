@@ -29,7 +29,7 @@ func RoleMiddleware(allowedRoles []string, roleService service.RoleService) func
 				return
 			}
 
-			roleResponse, errResp := roleService.FindByUserId(userIDInt)
+			roleResponse, errResp := roleService.FindByUserId(r.Context(), userIDInt)
 
 			if errResp != nil {
 				http.Error(w, "Failed to fetch user role", http.StatusInternalServerError)
@@ -39,7 +39,7 @@ func RoleMiddleware(allowedRoles []string, roleService service.RoleService) func
 			authorized := false
 			for _, userRole := range roleResponse {
 				for _, allowed := range allowedRoles {
-					if userRole.Name == allowed {
+					if userRole.RoleName == allowed {
 						authorized = true
 						break
 					}

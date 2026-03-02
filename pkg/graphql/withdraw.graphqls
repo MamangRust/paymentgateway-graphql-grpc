@@ -189,9 +189,9 @@ type ApiResponsePaginationWithdrawDeleteAt {
 }
 
 extend type Query {
-  findAllWithdraw(input: FindAllWithdrawInput!): ApiResponsePaginationWithdraw
+  findAllWithdraw(input: FindAllWithdrawInput): ApiResponsePaginationWithdraw
   findAllWithdrawByCardNumber(
-    input: FindAllWithdrawByCardNumberInput!
+    input: FindAllWithdrawByCardNumberInput
   ): ApiResponsePaginationWithdraw
   findByIdWithdraw(input: FindByIdWithdrawInput!): ApiResponseWithdraw
 
@@ -235,10 +235,10 @@ extend type Query {
   ): ApiResponseWithdrawYearAmount
 
   findByActiveWithdraw(
-    input: FindAllWithdrawInput!
+    input: FindAllWithdrawInput
   ): ApiResponsePaginationWithdrawDeleteAt
   findByTrashedWithdraw(
-    input: FindAllWithdrawInput!
+    input: FindAllWithdrawInput
   ): ApiResponsePaginationWithdrawDeleteAt
 }
 

@@ -9,585 +9,853 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/response"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/requests"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/model"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
-	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors/withdraw_errors"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // CreateWithdraw is the resolver for the createWithdraw field.
 func (r *mutationResolver) CreateWithdraw(ctx context.Context, input model.CreateWithdrawInput) (*model.APIResponseWithdraw, error) {
-	withdrawTime, err := time.Parse("2006-01-02", input.WithdrawTime)
-	if err != nil {
-		return nil, fmt.Errorf("invalid date format for withdrawTime: %v (expected YYYY-MM-DD)", err)
-	}
+	return ResolverHandle(r.ResolverHandle, "CreateWithdraw", ctx, func(ctx context.Context) (*model.APIResponseWithdraw, error) {
+		withdrawTime, err := time.Parse("2006-01-02", input.WithdrawTime)
+		if err != nil {
+			return nil, fmt.Errorf("invalid date format for withdrawTime: %v (expected YYYY-MM-DD)", err)
+		}
 
-	request := &pb.CreateWithdrawRequest{
-		CardNumber:     input.CardNumber,
-		WithdrawAmount: int32(input.WithdrawAmount),
-		WithdrawTime:   timestamppb.New(withdrawTime),
-	}
+		request := &requests.CreateWithdrawRequest{
+			CardNumber:     input.CardNumber,
+			WithdrawAmount: int(input.WithdrawAmount),
+			WithdrawTime:   withdrawTime,
+		}
 
-	res, errResp := r.WithdrawGraphql.WithdrawClient.CreateWithdraw(ctx, request)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdraw(res)
-	return so, nil
+		reqPb := &pb.CreateWithdrawRequest{
+			CardNumber:     request.CardNumber,
+			WithdrawAmount: int32(request.WithdrawAmount),
+			WithdrawTime:   timestamppb.New(request.WithdrawTime),
+		}
+
+		res, err := r.WithdrawGraphql.WithdrawClient.CreateWithdraw(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "CreateWithdraw")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdraw(res)
+		return so, nil
+	})
 }
 
 // UpdateWithdraw is the resolver for the updateWithdraw field.
 func (r *mutationResolver) UpdateWithdraw(ctx context.Context, input model.UpdateWithdrawInput) (*model.APIResponseWithdraw, error) {
-	id := int32(input.WithdrawID)
-	if id == 0 {
-		return nil, withdraw_errors.ErrGraphqlWithdrawInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "UpdateWithdraw", ctx, func(ctx context.Context) (*model.APIResponseWithdraw, error) {
+		id := int(input.WithdrawID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: withdraw ID cannot be zero")
+		}
 
-	withdrawTime, err := time.Parse("2006-01-02", input.WithdrawTime)
-	if err != nil {
-		return nil, fmt.Errorf("invalid date format for withdrawTime: %v (expected YYYY-MM-DD)", err)
-	}
+		withdrawTime, err := time.Parse("2006-01-02", input.WithdrawTime)
+		if err != nil {
+			return nil, fmt.Errorf("invalid date format for withdrawTime: %v (expected YYYY-MM-DD)", err)
+		}
 
-	request := &pb.UpdateWithdrawRequest{
-		WithdrawId:     id,
-		CardNumber:     input.CardNumber,
-		WithdrawAmount: int32(input.WithdrawAmount),
-		WithdrawTime:   timestamppb.New(withdrawTime),
-	}
+		request := &requests.UpdateWithdrawRequest{
+			WithdrawID:     &id,
+			CardNumber:     input.CardNumber,
+			WithdrawAmount: int(input.WithdrawAmount),
+			WithdrawTime:   withdrawTime,
+		}
 
-	res, errResp := r.WithdrawGraphql.WithdrawClient.UpdateWithdraw(ctx, request)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdraw(res)
-	return so, nil
+		reqPb := &pb.UpdateWithdrawRequest{
+			WithdrawId:     int32(*request.WithdrawID),
+			CardNumber:     request.CardNumber,
+			WithdrawAmount: int32(request.WithdrawAmount),
+			WithdrawTime:   timestamppb.New(request.WithdrawTime),
+		}
+
+		res, err := r.WithdrawGraphql.WithdrawClient.UpdateWithdraw(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "UpdateWithdraw")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdraw(res)
+
+		r.WithdrawGraphql.Cache.DeleteCachedWithdrawCache(ctx, id)
+
+		return so, nil
+	})
 }
 
 // TrashedWithdraw is the resolver for the trashedWithdraw field.
 func (r *mutationResolver) TrashedWithdraw(ctx context.Context, input model.FindByIDWithdrawInput) (*model.APIResponseWithdrawDeleteAt, error) {
-	id := int32(input.WithdrawID)
-	if id == 0 {
-		return nil, withdraw_errors.ErrGraphqlWithdrawInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "TrashedWithdraw", ctx, func(ctx context.Context) (*model.APIResponseWithdrawDeleteAt, error) {
+		id := int32(input.WithdrawID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: withdraw ID cannot be zero")
+		}
 
-	withdraw, err := r.WithdrawGraphql.WithdrawClient.TrashedWithdraw(ctx, &pb.FindByIdWithdrawRequest{
-		WithdrawId: id,
+		withdraw, err := r.WithdrawGraphql.WithdrawClient.TrashedWithdraw(ctx, &pb.FindByIdWithdrawRequest{
+			WithdrawId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "TrashedWithdraw")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawDeleteAt(withdraw)
+
+		r.WithdrawGraphql.Cache.DeleteCachedWithdrawCache(ctx, int(id))
+
+		return so, nil
 	})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawDeleteAt(withdraw)
-
-	return so, nil
 }
 
 // RestoreWithdraw is the resolver for the restoreWithdraw field.
 func (r *mutationResolver) RestoreWithdraw(ctx context.Context, input model.FindByIDWithdrawInput) (*model.APIResponseWithdrawDeleteAt, error) {
-	id := int32(input.WithdrawID)
-	if id == 0 {
-		return nil, withdraw_errors.ErrGraphqlWithdrawInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "RestoreWithdraw", ctx, func(ctx context.Context) (*model.APIResponseWithdrawDeleteAt, error) {
+		id := int32(input.WithdrawID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: withdraw ID cannot be zero")
+		}
 
-	withdraw, err := r.WithdrawGraphql.WithdrawClient.RestoreWithdraw(ctx, &pb.FindByIdWithdrawRequest{
-		WithdrawId: id,
+		withdraw, err := r.WithdrawGraphql.WithdrawClient.RestoreWithdraw(ctx, &pb.FindByIdWithdrawRequest{
+			WithdrawId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreWithdraw")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawDeleteAt(withdraw)
+
+		r.WithdrawGraphql.Cache.DeleteCachedWithdrawCache(ctx, int(id))
+
+		return so, nil
 	})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawDeleteAt(withdraw)
-	return so, nil
 }
 
 // DeleteWithdrawPermanent is the resolver for the deleteWithdrawPermanent field.
 func (r *mutationResolver) DeleteWithdrawPermanent(ctx context.Context, input model.FindByIDWithdrawInput) (*model.APIResponseWithdrawDelete, error) {
-	id := int32(input.WithdrawID)
-	if id == 0 {
-		return nil, withdraw_errors.ErrGraphqlWithdrawInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "DeleteWithdrawPermanent", ctx, func(ctx context.Context) (*model.APIResponseWithdrawDelete, error) {
+		id := int32(input.WithdrawID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: withdraw ID cannot be zero")
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.DeleteWithdrawPermanent(ctx, &pb.FindByIdWithdrawRequest{WithdrawId: id})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.WithdrawGraphql.WithdrawClient.DeleteWithdrawPermanent(ctx, &pb.FindByIdWithdrawRequest{WithdrawId: id})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteWithdrawPermanent")
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlWithdrawDelete(res)
+		so := r.WithdrawGraphql.Mapping.ToGraphqlWithdrawDelete(res)
 
-	return so, nil
+		r.WithdrawGraphql.Cache.DeleteCachedWithdrawCache(ctx, int(id))
+
+		return so, nil
+	})
 }
 
 // RestoreAllWithdraw is the resolver for the restoreAllWithdraw field.
 func (r *mutationResolver) RestoreAllWithdraw(ctx context.Context) (*model.APIResponseWithdrawAll, error) {
-	res, err := r.WithdrawGraphql.WithdrawClient.RestoreAllWithdraw(ctx, &emptypb.Empty{})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+	return ResolverHandle(r.ResolverHandle, "RestoreAllWithdraw", ctx, func(ctx context.Context) (*model.APIResponseWithdrawAll, error) {
+		res, err := r.WithdrawGraphql.WithdrawClient.RestoreAllWithdraw(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreAllWithdraw")
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlWithdrawAll(res)
-	return so, nil
+		so := r.WithdrawGraphql.Mapping.ToGraphqlWithdrawAll(res)
+		return so, nil
+	})
 }
 
 // DeleteAllWithdrawPermanent is the resolver for the deleteAllWithdrawPermanent field.
 func (r *mutationResolver) DeleteAllWithdrawPermanent(ctx context.Context) (*model.APIResponseWithdrawAll, error) {
-	res, err := r.WithdrawGraphql.WithdrawClient.DeleteAllWithdrawPermanent(ctx, &emptypb.Empty{})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+	return ResolverHandle(r.ResolverHandle, "DeleteAllWithdrawPermanent", ctx, func(ctx context.Context) (*model.APIResponseWithdrawAll, error) {
+		res, err := r.WithdrawGraphql.WithdrawClient.DeleteAllWithdrawPermanent(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteAllWithdrawPermanent")
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlWithdrawAll(res)
-	return so, nil
+		so := r.WithdrawGraphql.Mapping.ToGraphqlWithdrawAll(res)
+		return so, nil
+	})
 }
 
 // FindAllWithdraw is the resolver for the findAllWithdraw field.
-func (r *queryResolver) FindAllWithdraw(ctx context.Context, input model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdraw, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+func (r *queryResolver) FindAllWithdraw(ctx context.Context, input *model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdraw, error) {
+	return ResolverHandle(r.ResolverHandle, "FindAllWithdraw", ctx, func(ctx context.Context) (*model.APIResponsePaginationWithdraw, error) {
+		// Normalize input for consistent caching and backend request
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	reqService := &pb.FindAllWithdrawRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	withdraws, errResp := r.WithdrawGraphql.WithdrawClient.FindAllWithdraw(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		normalizedInput := &model.FindAllWithdrawInput{
+			Page:     &page,
+			PageSize: &pageSize,
+			Search:   &search,
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponsePaginationWithdraw(withdraws)
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedWithdrawsCache(ctx, normalizedInput)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		reqService := &pb.FindAllWithdrawRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		withdraws, err := r.WithdrawGraphql.WithdrawClient.FindAllWithdraw(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindAllWithdraw")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponsePaginationWithdraw(withdraws)
+
+		r.WithdrawGraphql.Cache.SetCachedWithdrawsCache(ctx, normalizedInput, so)
+
+		return so, nil
+	})
 }
 
 // FindAllWithdrawByCardNumber is the resolver for the findAllWithdrawByCardNumber field.
-func (r *queryResolver) FindAllWithdrawByCardNumber(ctx context.Context, input model.FindAllWithdrawByCardNumberInput) (*model.APIResponsePaginationWithdraw, error) {
-	cardNumber := input.CardNumber
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+func (r *queryResolver) FindAllWithdrawByCardNumber(ctx context.Context, input *model.FindAllWithdrawByCardNumberInput) (*model.APIResponsePaginationWithdraw, error) {
+	return ResolverHandle(r.ResolverHandle, "FindAllWithdrawByCardNumber", ctx, func(ctx context.Context) (*model.APIResponsePaginationWithdraw, error) {
+		cardNumber := input.CardNumber
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		if input.Page != nil {
+			page = int32(*input.Page)
+		}
+		if input.PageSize != nil {
+			pageSize = int32(*input.PageSize)
+		}
+		if input.Search != nil {
+			search = *input.Search
+		}
 
-	reqService := &pb.FindAllWithdrawByCardNumberRequest{
-		CardNumber: cardNumber,
-		Page:       page,
-		PageSize:   pageSize,
-		Search:     *search,
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	withdraws, errResp := r.WithdrawGraphql.WithdrawClient.FindAllWithdrawByCardNumber(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		normalizedInput := &model.FindAllWithdrawByCardNumberInput{
+			CardNumber: cardNumber,
+			Page:       &page,
+			PageSize:   &pageSize,
+			Search:     &search,
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponsePaginationWithdraw(withdraws)
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedWithdrawByCardCache(ctx, normalizedInput)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		reqService := &pb.FindAllWithdrawByCardNumberRequest{
+			CardNumber: cardNumber,
+			Page:       page,
+			PageSize:   pageSize,
+			Search:     search,
+		}
+
+		withdraws, err := r.WithdrawGraphql.WithdrawClient.FindAllWithdrawByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindAllWithdrawByCardNumber")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponsePaginationWithdraw(withdraws)
+
+		r.WithdrawGraphql.Cache.SetCachedWithdrawByCardCache(ctx, normalizedInput, so)
+
+		return so, nil
+	})
 }
 
 // FindByIDWithdraw is the resolver for the findByIdWithdraw field.
 func (r *queryResolver) FindByIDWithdraw(ctx context.Context, input model.FindByIDWithdrawInput) (*model.APIResponseWithdraw, error) {
-	id := int32(input.WithdrawID)
-	if id == 0 {
-		return nil, withdraw_errors.ErrGraphqlWithdrawInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "FindByIDWithdraw", ctx, func(ctx context.Context) (*model.APIResponseWithdraw, error) {
+		id := int(input.WithdrawID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: withdraw ID cannot be zero")
+		}
 
-	withdraw, errResp := r.WithdrawGraphql.WithdrawClient.FindByIdWithdraw(ctx, &pb.FindByIdWithdrawRequest{WithdrawId: id})
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedWithdrawCache(ctx, id)
+		if found {
+			return cachedData, nil
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdraw(withdraw)
+		withdraw, err := r.WithdrawGraphql.WithdrawClient.FindByIdWithdraw(ctx, &pb.FindByIdWithdrawRequest{WithdrawId: int32(id)})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByIDWithdraw")
+		}
 
-	return so, nil
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdraw(withdraw)
+
+		r.WithdrawGraphql.Cache.SetCachedWithdrawCache(ctx, so)
+
+		return so, nil
+	})
 }
+
+// FindByActiveWithdraw is the resolver for the findByActiveWithdraw field.
+func (r *queryResolver) FindByActiveWithdraw(ctx context.Context, input *model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdrawDeleteAt, error) {
+	return ResolverHandle(r.ResolverHandle, "FindByActiveWithdraw", ctx, func(ctx context.Context) (*model.APIResponsePaginationWithdrawDeleteAt, error) {
+		// Normalize input for consistent caching and backend request
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
+
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
+
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
+
+		normalizedInput := &model.FindAllWithdrawInput{
+			Page:     &page,
+			PageSize: &pageSize,
+			Search:   &search,
+		}
+
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedWithdrawActiveCache(ctx, normalizedInput)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindAllWithdrawRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		withdraws, err := r.WithdrawGraphql.WithdrawClient.FindByActive(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByActiveWithdraw")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponsePaginationWithdrawDeleteAt(withdraws)
+
+		r.WithdrawGraphql.Cache.SetCachedWithdrawActiveCache(ctx, normalizedInput, so)
+
+		return so, nil
+	})
+}
+
+// FindByTrashedWithdraw is the resolver for the findByTrashedWithdraw field.
+func (r *queryResolver) FindByTrashedWithdraw(ctx context.Context, input *model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdrawDeleteAt, error) {
+	return ResolverHandle(r.ResolverHandle, "FindByTrashedWithdraw", ctx, func(ctx context.Context) (*model.APIResponsePaginationWithdrawDeleteAt, error) {
+		// Normalize input for consistent caching and backend request
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
+
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
+
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
+
+		normalizedInput := &model.FindAllWithdrawInput{
+			Page:     &page,
+			PageSize: &pageSize,
+			Search:   &search,
+		}
+
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedWithdrawTrashedCache(ctx, normalizedInput)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindAllWithdrawRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		withdraws, err := r.WithdrawGraphql.WithdrawClient.FindByTrashed(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindByTrashedWithdraw")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponsePaginationWithdrawDeleteAt(withdraws)
+
+		r.WithdrawGraphql.Cache.SetCachedWithdrawTrashedCache(ctx, normalizedInput, so)
+
+		return so, nil
+	})
+}
+
+// Assuming this struct exists in your `requests` package for the cache key.
+// type MonthStatusWithdraw struct {
+//     Year  int
+//     Month int
+// }
 
 // FindMonthlyWithdrawStatusSuccess is the resolver for the findMonthlyWithdrawStatusSuccess field.
 func (r *queryResolver) FindMonthlyWithdrawStatusSuccess(ctx context.Context, input model.FindMonthlyWithdrawStatusInput) (*model.APIResponseWithdrawMonthStatusSuccess, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyWithdrawStatusSuccess", ctx, func(ctx context.Context) (*model.APIResponseWithdrawMonthStatusSuccess, error) {
+		year := int(input.Year)
+		month := int(input.Month)
 
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
 
-	if month <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidMonth
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedMonthWithdrawStatusSuccessCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	reqService := &pb.FindMonthlyWithdrawStatus{
-		Year:  year,
-		Month: month,
-	}
+		reqService := &pb.FindMonthlyWithdrawStatus{
+			Year:  int32(year),
+			Month: int32(month),
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawStatusSuccess(ctx, reqService)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawStatusSuccess(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyWithdrawStatusSuccess")
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthStatusSuccess(res)
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthStatusSuccess(res)
 
-	return so, nil
+		r.WithdrawGraphql.Cache.SetCachedMonthWithdrawStatusSuccessCache(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyWithdrawStatusSuccess is the resolver for the findYearlyWithdrawStatusSuccess field.
 func (r *queryResolver) FindYearlyWithdrawStatusSuccess(ctx context.Context, input model.FindYearWithdrawStatusInput) (*model.APIResponseWithdrawYearStatusSuccess, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyWithdrawStatusSuccess", ctx, func(ctx context.Context) (*model.APIResponseWithdrawYearStatusSuccess, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedYearlyWithdrawStatusSuccessCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawStatusSuccess(ctx, &pb.FindYearWithdrawStatus{
-		Year: year,
+		res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawStatusSuccess(ctx, &pb.FindYearWithdrawStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyWithdrawStatusSuccess")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearStatusSuccess(res)
+
+		r.WithdrawGraphql.Cache.SetCachedYearlyWithdrawStatusSuccessCache(ctx, year, so)
+
+		return so, nil
 	})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearStatusSuccess(res)
-
-	return so, nil
 }
 
 // FindMonthlyWithdrawStatusFailed is the resolver for the findMonthlyWithdrawStatusFailed field.
 func (r *queryResolver) FindMonthlyWithdrawStatusFailed(ctx context.Context, input model.FindMonthlyWithdrawStatusInput) (*model.APIResponseWithdrawMonthStatusFailed, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyWithdrawStatusFailed", ctx, func(ctx context.Context) (*model.APIResponseWithdrawMonthStatusFailed, error) {
+		year := int(input.Year)
+		month := int(input.Month)
 
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
 
-	if month <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidMonth
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedMonthWithdrawStatusFailedCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	reqService := &pb.FindMonthlyWithdrawStatus{
-		Year:  year,
-		Month: month,
-	}
+		reqService := &pb.FindMonthlyWithdrawStatus{
+			Year:  int32(year),
+			Month: int32(month),
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawStatusFailed(ctx, reqService)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawStatusFailed(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyWithdrawStatusFailed")
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthStatusFailed(res)
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthStatusFailed(res)
 
-	return so, nil
+		r.WithdrawGraphql.Cache.SetCachedMonthWithdrawStatusFailedCache(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyWithdrawStatusFailed is the resolver for the findYearlyWithdrawStatusFailed field.
 func (r *queryResolver) FindYearlyWithdrawStatusFailed(ctx context.Context, input model.FindYearWithdrawStatusInput) (*model.APIResponseWithdrawYearStatusFailed, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyWithdrawStatusFailed", ctx, func(ctx context.Context) (*model.APIResponseWithdrawYearStatusFailed, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedYearlyWithdrawStatusFailedCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawStatusFailed(ctx, &pb.FindYearWithdrawStatus{
-		Year: year,
+		res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawStatusFailed(ctx, &pb.FindYearWithdrawStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyWithdrawStatusFailed")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearStatusFailed(res)
+
+		r.WithdrawGraphql.Cache.SetCachedYearlyWithdrawStatusFailedCache(ctx, year, so)
+
+		return so, nil
 	})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearStatusFailed(res)
-
-	return so, nil
-}
-
-// FindMonthlyWithdrawStatusSuccessCardNumber is the resolver for the findMonthlyWithdrawStatusSuccessCardNumber field.
-func (r *queryResolver) FindMonthlyWithdrawStatusSuccessCardNumber(ctx context.Context, input model.FindMonthlyWithdrawStatusCardNumberInput) (*model.APIResponseWithdrawMonthStatusSuccess, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
-
-	if month <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidMonth
-	}
-
-	if cardNumber == "" {
-		return nil, withdraw_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindMonthlyWithdrawStatusCardNumber{
-		Year:       year,
-		Month:      month,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawStatusSuccessCardNumber(ctx, reqService)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindYearlyWithdrawStatusSuccessCardNumber is the resolver for the findYearlyWithdrawStatusSuccessCardNumber field.
-func (r *queryResolver) FindYearlyWithdrawStatusSuccessCardNumber(ctx context.Context, input model.FindYearWithdrawStatusCardNumberInput) (*model.APIResponseWithdrawYearStatusSuccess, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, withdraw_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearWithdrawStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawStatusSuccessCardNumber(ctx, reqService)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindMonthlyWithdrawStatusFailedCardNumber is the resolver for the findMonthlyWithdrawStatusFailedCardNumber field.
-func (r *queryResolver) FindMonthlyWithdrawStatusFailedCardNumber(ctx context.Context, input model.FindMonthlyWithdrawStatusCardNumberInput) (*model.APIResponseWithdrawMonthStatusFailed, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
-
-	if month <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidMonth
-	}
-
-	if cardNumber == "" {
-		return nil, withdraw_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindMonthlyWithdrawStatusCardNumber{
-		Year:       year,
-		Month:      month,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawStatusFailedCardNumber(ctx, reqService)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthStatusFailed(res)
-
-	return so, nil
-}
-
-// FindYearlyWithdrawStatusFailedCardNumber is the resolver for the findYearlyWithdrawStatusFailedCardNumber field.
-func (r *queryResolver) FindYearlyWithdrawStatusFailedCardNumber(ctx context.Context, input model.FindYearWithdrawStatusCardNumberInput) (*model.APIResponseWithdrawYearStatusFailed, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, withdraw_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearWithdrawStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawStatusFailedCardNumber(ctx, reqService)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearStatusFailed(res)
-
-	return so, nil
 }
 
 // FindMonthlyWithdraws is the resolver for the findMonthlyWithdraws field.
 func (r *queryResolver) FindMonthlyWithdraws(ctx context.Context, input model.FindYearWithdrawStatusInput) (*model.APIResponseWithdrawMonthAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyWithdraws", ctx, func(ctx context.Context) (*model.APIResponseWithdrawMonthAmount, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedMonthlyWithdraws(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdraws(ctx, &pb.FindYearWithdrawStatus{
-		Year: year,
+		res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdraws(ctx, &pb.FindYearWithdrawStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyWithdraws")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthAmount(res)
+
+		r.WithdrawGraphql.Cache.SetCachedMonthlyWithdraws(ctx, year, so)
+
+		return so, nil
 	})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthAmount(res)
-
-	return so, nil
 }
 
 // FindYearlyWithdraws is the resolver for the findYearlyWithdraws field.
 func (r *queryResolver) FindYearlyWithdraws(ctx context.Context, input model.FindYearWithdrawStatusInput) (*model.APIResponseWithdrawYearAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyWithdraws", ctx, func(ctx context.Context) (*model.APIResponseWithdrawYearAmount, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedYearlyWithdraws(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdraws(ctx, &pb.FindYearWithdrawStatus{
-		Year: year,
+		res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdraws(ctx, &pb.FindYearWithdrawStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyWithdraws")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearAmount(res)
+
+		r.WithdrawGraphql.Cache.SetCachedYearlyWithdraws(ctx, year, so)
+
+		return so, nil
 	})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearAmount(res)
+// FindMonthlyWithdrawStatusSuccessCardNumber is the resolver for the findMonthlyWithdrawStatusSuccessCardNumber field.
+func (r *queryResolver) FindMonthlyWithdrawStatusSuccessCardNumber(ctx context.Context, input model.FindMonthlyWithdrawStatusCardNumberInput) (*model.APIResponseWithdrawMonthStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyWithdrawStatusSuccessCardNumber", ctx, func(ctx context.Context) (*model.APIResponseWithdrawMonthStatusSuccess, error) {
+		year := int32(input.Year)
+		month := int32(input.Month)
+		cardNumber := input.CardNumber
 
-	return so, nil
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedMonthWithdrawStatusSuccessByCardNumber(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyWithdrawStatusCardNumber{
+			Year:       year,
+			Month:      month,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawStatusSuccessCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyWithdrawStatusSuccessCardNumber")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthStatusSuccess(res)
+
+		r.WithdrawGraphql.Cache.SetCachedMonthWithdrawStatusSuccessByCardNumber(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyWithdrawStatusSuccessCardNumber is the resolver for the findYearlyWithdrawStatusSuccessCardNumber field.
+func (r *queryResolver) FindYearlyWithdrawStatusSuccessCardNumber(ctx context.Context, input model.FindYearWithdrawStatusCardNumberInput) (*model.APIResponseWithdrawYearStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyWithdrawStatusSuccessCardNumber", ctx, func(ctx context.Context) (*model.APIResponseWithdrawYearStatusSuccess, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedYearlyWithdrawStatusSuccessByCardNumber(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearWithdrawStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawStatusSuccessCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyWithdrawStatusSuccessCardNumber")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearStatusSuccess(res)
+
+		r.WithdrawGraphql.Cache.SetCachedYearlyWithdrawStatusSuccessByCardNumber(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyWithdrawStatusFailedCardNumber is the resolver for the findMonthlyWithdrawStatusFailedCardNumber field.
+func (r *queryResolver) FindMonthlyWithdrawStatusFailedCardNumber(ctx context.Context, input model.FindMonthlyWithdrawStatusCardNumberInput) (*model.APIResponseWithdrawMonthStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyWithdrawStatusFailedCardNumber", ctx, func(ctx context.Context) (*model.APIResponseWithdrawMonthStatusFailed, error) {
+		year := int32(input.Year)
+		month := int32(input.Month)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedMonthWithdrawStatusFailedByCardNumber(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyWithdrawStatusCardNumber{
+			Year:       year,
+			Month:      month,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawStatusFailedCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyWithdrawStatusFailedCardNumber")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthStatusFailed(res)
+
+		r.WithdrawGraphql.Cache.SetCachedMonthWithdrawStatusFailedByCardNumber(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyWithdrawStatusFailedCardNumber is the resolver for the findYearlyWithdrawStatusFailedCardNumber field.
+func (r *queryResolver) FindYearlyWithdrawStatusFailedCardNumber(ctx context.Context, input model.FindYearWithdrawStatusCardNumberInput) (*model.APIResponseWithdrawYearStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyWithdrawStatusFailedCardNumber", ctx, func(ctx context.Context) (*model.APIResponseWithdrawYearStatusFailed, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedYearlyWithdrawStatusFailedByCardNumber(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearWithdrawStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawStatusFailedCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyWithdrawStatusFailedCardNumber")
+		}
+
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearStatusFailed(res)
+
+		r.WithdrawGraphql.Cache.SetCachedYearlyWithdrawStatusFailedByCardNumber(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindMonthlyWithdrawsByCardNumber is the resolver for the findMonthlyWithdrawsByCardNumber field.
 func (r *queryResolver) FindMonthlyWithdrawsByCardNumber(ctx context.Context, input model.FindYearWithdrawCardNumberInput) (*model.APIResponseWithdrawMonthAmount, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyWithdrawsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseWithdrawMonthAmount, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
-	if cardNumber == "" {
-		return nil, withdraw_errors.ErrGraphqlInvalidCardNumber
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	reqService := &pb.FindYearWithdrawCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedMonthlyWithdrawsByCardNumber(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawsByCardNumber(ctx, reqService)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		reqService := &pb.FindYearWithdrawCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthAmount(res)
+		res, err := r.WithdrawGraphql.WithdrawClient.FindMonthlyWithdrawsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyWithdrawsByCardNumber")
+		}
 
-	return so, nil
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawMonthAmount(res)
+
+		r.WithdrawGraphql.Cache.SetCachedMonthlyWithdrawsByCardNumber(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyWithdrawsByCardNumber is the resolver for the findYearlyWithdrawsByCardNumber field.
 func (r *queryResolver) FindYearlyWithdrawsByCardNumber(ctx context.Context, input model.FindYearWithdrawCardNumberInput) (*model.APIResponseWithdrawYearAmount, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindYearlyWithdrawsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseWithdrawYearAmount, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, withdraw_errors.ErrGraphqlInvalidYear
-	}
-	if cardNumber == "" {
-		return nil, withdraw_errors.ErrGraphqlInvalidCardNumber
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	reqService := &pb.FindYearWithdrawCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
+		cachedData, found := r.WithdrawGraphql.Cache.GetCachedYearlyWithdrawsByCardNumber(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawsByCardNumber(ctx, reqService)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		reqService := &pb.FindYearWithdrawCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
 
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearAmount(res)
+		res, err := r.WithdrawGraphql.WithdrawClient.FindYearlyWithdrawsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyWithdrawsByCardNumber")
+		}
 
-	return so, nil
-}
+		so := r.WithdrawGraphql.Mapping.ToGraphqlResponseWithdrawYearAmount(res)
 
-// FindByActiveWithdraw is the resolver for the findByActiveWithdraw field.
-func (r *queryResolver) FindByActiveWithdraw(ctx context.Context, input model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdrawDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+		r.WithdrawGraphql.Cache.SetCachedYearlyWithdrawsByCardNumber(ctx, &input, so)
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
-
-	reqService := &pb.FindAllWithdrawRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
-
-	withdraws, errResp := r.WithdrawGraphql.WithdrawClient.FindByActive(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponsePaginationWithdrawDeleteAt(withdraws)
-
-	return so, nil
-}
-
-// FindByTrashedWithdraw is the resolver for the findByTrashedWithdraw field.
-func (r *queryResolver) FindByTrashedWithdraw(ctx context.Context, input model.FindAllWithdrawInput) (*model.APIResponsePaginationWithdrawDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
-
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
-
-	reqService := &pb.FindAllWithdrawRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
-
-	withdraws, errResp := r.WithdrawGraphql.WithdrawClient.FindByTrashed(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
-
-	so := r.WithdrawGraphql.Mapping.ToGraphqlResponsePaginationWithdrawDeleteAt(withdraws)
-
-	return so, nil
+		return so, nil
+	})
 }

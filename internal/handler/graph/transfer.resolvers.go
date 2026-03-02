@@ -7,652 +7,888 @@ package graph
 import (
 	"context"
 
-	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/response"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/requests"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/model"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
-	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors/transfer_errors"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // CreateTransfer is the resolver for the createTransfer field.
 func (r *mutationResolver) CreateTransfer(ctx context.Context, input model.CreateTransferRequest) (*model.APIResponseTransfer, error) {
-	request := &pb.CreateTransferRequest{
-		TransferFrom:   input.TransferFrom,
-		TransferTo:     input.TransferTo,
-		TransferAmount: int32(input.TransferAmount),
-	}
+	return ResolverHandle(r.ResolverHandle, "CreateTransfer", ctx, func(ctx context.Context) (*model.APIResponseTransfer, error) {
+		request := requests.CreateTransferRequest{
+			TransferFrom:   input.TransferFrom,
+			TransferTo:     input.TransferTo,
+			TransferAmount: int(input.TransferAmount),
+		}
 
-	res, err := r.TransferGraphql.TransferClient.CreateTransfer(ctx, request)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfer(res)
+		reqPb := &pb.CreateTransferRequest{
+			TransferFrom:   request.TransferFrom,
+			TransferTo:     request.TransferTo,
+			TransferAmount: int32(request.TransferAmount),
+		}
 
-	return so, nil
+		res, err := r.TransferGraphql.TransferClient.CreateTransfer(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "CreateTransfer")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfer(res)
+		return so, nil
+	})
 }
 
 // UpdateTransfer is the resolver for the updateTransfer field.
 func (r *mutationResolver) UpdateTransfer(ctx context.Context, input model.UpdateTransferRequest) (*model.APIResponseTransfer, error) {
-	id := int32(input.TransferID)
-	if id == 0 {
-		return nil, transfer_errors.ErrGraphqlTransferInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "UpdateTransfer", ctx, func(ctx context.Context) (*model.APIResponseTransfer, error) {
+		id := int(input.TransferID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transfer ID cannot be zero")
+		}
 
-	request := &pb.UpdateTransferRequest{
-		TransferId:     id,
-		TransferFrom:   input.TransferFrom,
-		TransferTo:     input.TransferTo,
-		TransferAmount: int32(input.TransferAmount),
-	}
+		request := requests.UpdateTransferRequest{
+			TransferID:     &id,
+			TransferFrom:   input.TransferFrom,
+			TransferTo:     input.TransferTo,
+			TransferAmount: int(input.TransferAmount),
+		}
 
-	res, err := r.TransferGraphql.TransferClient.UpdateTransfer(ctx, request)
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		if err := request.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfer(res)
-	return so, nil
+		reqPb := &pb.UpdateTransferRequest{
+			TransferId:     int32(*request.TransferID),
+			TransferFrom:   request.TransferFrom,
+			TransferTo:     request.TransferTo,
+			TransferAmount: int32(request.TransferAmount),
+		}
+
+		res, err := r.TransferGraphql.TransferClient.UpdateTransfer(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "UpdateTransfer")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfer(res)
+
+		r.TransferGraphql.Cache.DeleteTransferCache(ctx, id)
+
+		return so, nil
+	})
 }
 
 // TrashedTransfer is the resolver for the trashedTransfer field.
 func (r *mutationResolver) TrashedTransfer(ctx context.Context, input model.FindByIDTransferRequest) (*model.APIResponseTransferDeleteAt, error) {
-	id := int32(input.TransferID)
-	if id == 0 {
-		return nil, transfer_errors.ErrGraphqlTransferInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "TrashedTransfer", ctx, func(ctx context.Context) (*model.APIResponseTransferDeleteAt, error) {
+		id := int32(input.TransferID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transfer ID cannot be zero")
+		}
 
-	transfer, err := r.TransferGraphql.TransferClient.TrashedTransfer(ctx, &pb.FindByIdTransferRequest{TransferId: id})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		transfer, err := r.TransferGraphql.TransferClient.TrashedTransfer(ctx, &pb.FindByIdTransferRequest{TransferId: id})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "TrashedTransfer")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferDeleteAt(transfer)
-	return so, nil
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferDeleteAt(transfer)
+
+		r.TransferGraphql.Cache.DeleteTransferCache(ctx, int(id))
+
+		return so, nil
+	})
 }
 
 // RestoreTransfer is the resolver for the restoreTransfer field.
 func (r *mutationResolver) RestoreTransfer(ctx context.Context, input model.FindByIDTransferRequest) (*model.APIResponseTransferDeleteAt, error) {
-	id := int32(input.TransferID)
-	if id == 0 {
-		return nil, transfer_errors.ErrGraphqlTransferInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "RestoreTransfer", ctx, func(ctx context.Context) (*model.APIResponseTransferDeleteAt, error) {
+		id := int32(input.TransferID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transfer ID cannot be zero")
+		}
 
-	transfer, err := r.TransferGraphql.TransferClient.RestoreTransfer(ctx, &pb.FindByIdTransferRequest{TransferId: id})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		transfer, err := r.TransferGraphql.TransferClient.RestoreTransfer(ctx, &pb.FindByIdTransferRequest{TransferId: id})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreTransfer")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferDeleteAt(transfer)
-	return so, nil
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferDeleteAt(transfer)
+
+		r.TransferGraphql.Cache.DeleteTransferCache(ctx, int(id))
+
+		return so, nil
+	})
 }
 
 // DeleteTransferPermanent is the resolver for the deleteTransferPermanent field.
 func (r *mutationResolver) DeleteTransferPermanent(ctx context.Context, input model.FindByIDTransferRequest) (*model.APIResponseTransferDelete, error) {
-	id := int32(input.TransferID)
-	if id == 0 {
-		return nil, transfer_errors.ErrGraphqlTransferInvalidID
-	}
+	return ResolverHandle(r.ResolverHandle, "DeleteTransferPermanent", ctx, func(ctx context.Context) (*model.APIResponseTransferDelete, error) {
+		id := int32(input.TransferID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transfer ID cannot be zero")
+		}
 
-	transfer, err := r.TransferGraphql.TransferClient.DeleteTransferPermanent(ctx, &pb.FindByIdTransferRequest{TransferId: id})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		transfer, err := r.TransferGraphql.TransferClient.DeleteTransferPermanent(ctx, &pb.FindByIdTransferRequest{TransferId: id})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteTransferPermanent")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlTransferDelete(transfer)
-	return so, nil
+		so := r.TransferGraphql.Mapping.ToGraphqlTransferDelete(transfer)
+
+		r.TransferGraphql.Cache.DeleteTransferCache(ctx, int(id))
+
+		return so, nil
+	})
 }
 
 // RestoreAllTransfers is the resolver for the restoreAllTransfers field.
 func (r *mutationResolver) RestoreAllTransfers(ctx context.Context) (*model.APIResponseTransferAll, error) {
-	res, err := r.TransferGraphql.TransferClient.RestoreAllTransfer(ctx, &emptypb.Empty{})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+	return ResolverHandle(r.ResolverHandle, "RestoreAllTransfers", ctx, func(ctx context.Context) (*model.APIResponseTransferAll, error) {
+		res, err := r.TransferGraphql.TransferClient.RestoreAllTransfer(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreAllTransfers")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlTransferAll(res)
-	return so, nil
+		so := r.TransferGraphql.Mapping.ToGraphqlTransferAll(res)
+		return so, nil
+	})
 }
 
 // DeleteAllTransfersPermanent is the resolver for the deleteAllTransfersPermanent field.
 func (r *mutationResolver) DeleteAllTransfersPermanent(ctx context.Context) (*model.APIResponseTransferAll, error) {
-	res, err := r.TransferGraphql.TransferClient.DeleteAllTransferPermanent(ctx, &emptypb.Empty{})
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+	return ResolverHandle(r.ResolverHandle, "DeleteAllTransfersPermanent", ctx, func(ctx context.Context) (*model.APIResponseTransferAll, error) {
+		res, err := r.TransferGraphql.TransferClient.DeleteAllTransferPermanent(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteAllTransfersPermanent")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlTransferAll(res)
-	return so, nil
+		so := r.TransferGraphql.Mapping.ToGraphqlTransferAll(res)
+		return so, nil
+	})
 }
 
 // FindAllTransfers is the resolver for the findAllTransfers field.
 func (r *queryResolver) FindAllTransfers(ctx context.Context, input *model.FindAllTransferRequest) (*model.APIResponsePaginationTransfer, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindAllTransfers", ctx, func(ctx context.Context) (*model.APIResponsePaginationTransfer, error) {
+		// Normalize input for consistent caching and backend request
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	req := &pb.FindAllTransferRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	transfers, errResp := r.TransferGraphql.TransferClient.FindAllTransfer(ctx, req)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		// Use a normalized struct for the cache key
+		normalizedInput := &model.FindAllTransferRequest{
+			Page:     &page,
+			PageSize: &pageSize,
+			Search:   &search,
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponsePaginationTransfer(transfers)
+		cachedData, found := r.TransferGraphql.Cache.GetCachedTransfersCache(ctx, normalizedInput)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		req := &pb.FindAllTransferRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		transfers, err := r.TransferGraphql.TransferClient.FindAllTransfer(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindAllTransfers")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponsePaginationTransfer(transfers)
+
+		r.TransferGraphql.Cache.SetCachedTransfersCache(ctx, normalizedInput, so)
+
+		return so, nil
+	})
 }
 
 // FindTransferByID is the resolver for the findTransferById field.
 func (r *queryResolver) FindTransferByID(ctx context.Context, input *model.FindByIDTransferRequest) (*model.APIResponseTransfer, error) {
-	id := int32(input.TransferID)
+	return ResolverHandle(r.ResolverHandle, "FindTransferByID", ctx, func(ctx context.Context) (*model.APIResponseTransfer, error) {
+		if input == nil {
+			return nil, errors.NewBadRequestError("invalid request: input cannot be nil")
+		}
 
-	if id == 0 {
-		return nil, transfer_errors.ErrGraphqlTransferInvalidID
-	}
+		id := int(input.TransferID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transfer ID cannot be zero")
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindByIdTransfer(ctx, &pb.FindByIdTransferRequest{
-		TransferId: id,
+		cachedData, found := r.TransferGraphql.Cache.GetCachedTransferCache(ctx, id)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TransferGraphql.TransferClient.FindByIdTransfer(ctx, &pb.FindByIdTransferRequest{
+			TransferId: int32(id),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindTransferByID")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfer(res)
+
+		r.TransferGraphql.Cache.SetCachedTransferCache(ctx, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfer(res)
-
-	return so, nil
 }
 
 // FindTransfersBySender is the resolver for the findTransfersBySender field.
 func (r *queryResolver) FindTransfersBySender(ctx context.Context, input *model.FindTransferByTransferFromRequest) (*model.APIResponseTransfers, error) {
-	transferFrom := input.TransferFrom
+	return ResolverHandle(r.ResolverHandle, "FindTransfersBySender", ctx, func(ctx context.Context) (*model.APIResponseTransfers, error) {
+		if input == nil {
+			return nil, errors.NewBadRequestError("invalid request: input cannot be nil")
+		}
 
-	if transferFrom == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		transferFrom := input.TransferFrom
+		if transferFrom == "" {
+			return nil, errors.NewBadRequestError("invalid request: sender card number cannot be empty")
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindTransferByTransferFrom(ctx, &pb.FindTransferByTransferFromRequest{
-		TransferFrom: transferFrom,
+		cachedData, found := r.TransferGraphql.Cache.GetCachedTransferByFrom(ctx, transferFrom)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TransferGraphql.TransferClient.FindTransferByTransferFrom(ctx, &pb.FindTransferByTransferFromRequest{
+			TransferFrom: transferFrom,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindTransfersBySender")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfers(res)
+
+		r.TransferGraphql.Cache.SetCachedTransferByFrom(ctx, transferFrom, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfers(res)
-
-	return so, nil
 }
 
 // FindTransfersByReceiver is the resolver for the findTransfersByReceiver field.
 func (r *queryResolver) FindTransfersByReceiver(ctx context.Context, input *model.FindTransferByTransferToRequest) (*model.APIResponseTransfers, error) {
-	transferTo := input.TransferTo
+	return ResolverHandle(r.ResolverHandle, "FindTransfersByReceiver", ctx, func(ctx context.Context) (*model.APIResponseTransfers, error) {
+		if input == nil {
+			return nil, errors.NewBadRequestError("invalid request: input cannot be nil")
+		}
 
-	if transferTo == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		transferTo := input.TransferTo
+		if transferTo == "" {
+			return nil, errors.NewBadRequestError("invalid request: receiver card number cannot be empty")
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindTransferByTransferTo(ctx, &pb.FindTransferByTransferToRequest{
-		TransferTo: transferTo,
+		cachedData, found := r.TransferGraphql.Cache.GetCachedTransferByTo(ctx, transferTo)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TransferGraphql.TransferClient.FindTransferByTransferTo(ctx, &pb.FindTransferByTransferToRequest{
+			TransferTo: transferTo,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindTransfersByReceiver")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfers(res)
+
+		r.TransferGraphql.Cache.SetCachedTransferByTo(ctx, transferTo, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransfers(res)
-
-	return so, nil
 }
 
 // FindActiveTransfers is the resolver for the findActiveTransfers field.
 func (r *queryResolver) FindActiveTransfers(ctx context.Context, input *model.FindAllTransferRequest) (*model.APIResponsePaginationTransferDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindActiveTransfers", ctx, func(ctx context.Context) (*model.APIResponsePaginationTransferDeleteAt, error) {
+		// Normalize input for consistent caching and backend request
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	req := &pb.FindAllTransferRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	transfers, errResp := r.TransferGraphql.TransferClient.FindByActiveTransfer(ctx, req)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		// Use a normalized struct for the cache key
+		normalizedInput := &model.FindAllTransferRequest{
+			Page:     &page,
+			PageSize: &pageSize,
+			Search:   &search,
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponsePaginationTransferDeleteAt(transfers)
+		cachedData, found := r.TransferGraphql.Cache.GetCachedTransferActiveCache(ctx, normalizedInput)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		req := &pb.FindAllTransferRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		transfers, err := r.TransferGraphql.TransferClient.FindByActiveTransfer(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindActiveTransfers")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponsePaginationTransferDeleteAt(transfers)
+
+		r.TransferGraphql.Cache.SetCachedTransferActiveCache(ctx, normalizedInput, so)
+
+		return so, nil
+	})
 }
 
 // FindTrashedTransfers is the resolver for the findTrashedTransfers field.
 func (r *queryResolver) FindTrashedTransfers(ctx context.Context, input *model.FindAllTransferRequest) (*model.APIResponsePaginationTransferDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindTrashedTransfers", ctx, func(ctx context.Context) (*model.APIResponsePaginationTransferDeleteAt, error) {
+		// Normalize input for consistent caching and backend request
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	req := &pb.FindAllTransferRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	transfers, errResp := r.TransferGraphql.TransferClient.FindByTrashedTransfer(ctx, req)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		// Use a normalized struct for the cache key
+		normalizedInput := &model.FindAllTransferRequest{
+			Page:     &page,
+			PageSize: &pageSize,
+			Search:   &search,
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponsePaginationTransferDeleteAt(transfers)
+		cachedData, found := r.TransferGraphql.Cache.GetCachedTransferTrashedCache(ctx, normalizedInput)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
-}
+		req := &pb.FindAllTransferRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
 
-// FindMonthlyTransferStatusSuccess is the resolver for the findMonthlyTransferStatusSuccess field.
-func (r *queryResolver) FindMonthlyTransferStatusSuccess(ctx context.Context, input model.FindMonthlyTransferStatus) (*model.APIResponseTransferMonthStatusSuccess, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
+		transfers, err := r.TransferGraphql.TransferClient.FindByTrashedTransfer(ctx, req)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindTrashedTransfers")
+		}
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
+		so := r.TransferGraphql.Mapping.ToGraphqlResponsePaginationTransferDeleteAt(transfers)
 
-	if month <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidMonth
-	}
+		r.TransferGraphql.Cache.SetCachedTransferTrashedCache(ctx, normalizedInput, so)
 
-	reqService := &pb.FindMonthlyTransferStatus{
-		Year:  year,
-		Month: month,
-	}
-
-	res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferStatusSuccess(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindYearlyTransferStatusSuccess is the resolver for the findYearlyTransferStatusSuccess field.
-func (r *queryResolver) FindYearlyTransferStatusSuccess(ctx context.Context, input model.FindYearTransferStatus) (*model.APIResponseTransferYearStatusSuccess, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
-
-	res, err := r.TransferGraphql.TransferClient.FindYearlyTransferStatusSuccess(ctx, &pb.FindYearTransferStatus{
-		Year: year,
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindMonthlyTransferStatusFailed is the resolver for the findMonthlyTransferStatusFailed field.
-func (r *queryResolver) FindMonthlyTransferStatusFailed(ctx context.Context, input model.FindMonthlyTransferStatus) (*model.APIResponseTransferMonthStatusFailed, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
-
-	if month <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidMonth
-	}
-
-	reqService := &pb.FindMonthlyTransferStatus{
-		Year:  year,
-		Month: month,
-	}
-
-	res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferStatusFailed(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthStatusFailed(res)
-
-	return so, nil
-}
-
-// FindYearlyTransferStatusFailed is the resolver for the findYearlyTransferStatusFailed field.
-func (r *queryResolver) FindYearlyTransferStatusFailed(ctx context.Context, input model.FindYearTransferStatus) (*model.APIResponseTransferYearStatusFailed, error) {
-	year := int32(input.Year)
-
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
-
-	res, err := r.TransferGraphql.TransferClient.FindYearlyTransferStatusFailed(ctx, &pb.FindYearTransferStatus{
-		Year: year,
-	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearStatusFailed(res)
-
-	return so, nil
 }
 
 // FindMonthlyTransferStatusSuccessByCardNumber is the resolver for the findMonthlyTransferStatusSuccessByCardNumber field.
 func (r *queryResolver) FindMonthlyTransferStatusSuccessByCardNumber(ctx context.Context, input model.FindMonthlyTransferStatusCardNumber) (*model.APIResponseTransferMonthStatusSuccess, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransferStatusSuccessByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransferMonthStatusSuccess, error) {
+		year := int32(input.Year)
+		month := int32(input.Month)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	if month <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidMonth
-	}
+		reqService := &pb.FindMonthlyTransferStatusCardNumber{
+			Year:       year,
+			Month:      month,
+			CardNumber: cardNumber,
+		}
 
-	if cardNumber == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferStatusSuccessByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransferStatusSuccessByCardNumber")
+		}
 
-	reqService := &pb.FindMonthlyTransferStatusCardNumber{
-		Year:       year,
-		Month:      month,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferStatusSuccessByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthStatusSuccess(res)
-
-	return so, nil
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthStatusSuccess(res)
+		return so, nil
+	})
 }
 
 // FindYearlyTransferStatusSuccessByCardNumber is the resolver for the findYearlyTransferStatusSuccessByCardNumber field.
 func (r *queryResolver) FindYearlyTransferStatusSuccessByCardNumber(ctx context.Context, input model.FindYearTransferStatusCardNumber) (*model.APIResponseTransferYearStatusSuccess, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransferStatusSuccessByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransferYearStatusSuccess, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	if cardNumber == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		reqService := &pb.FindYearTransferStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
 
-	reqService := &pb.FindYearTransferStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
+		res, err := r.TransferGraphql.TransferClient.FindYearlyTransferStatusSuccessByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransferStatusSuccessByCardNumber")
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindYearlyTransferStatusSuccessByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearStatusSuccess(res)
-
-	return so, nil
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearStatusSuccess(res)
+		return so, nil
+	})
 }
 
 // FindMonthlyTransferStatusFailedByCardNumber is the resolver for the findMonthlyTransferStatusFailedByCardNumber field.
 func (r *queryResolver) FindMonthlyTransferStatusFailedByCardNumber(ctx context.Context, input model.FindMonthlyTransferStatusCardNumber) (*model.APIResponseTransferMonthStatusFailed, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransferStatusFailedByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransferMonthStatusFailed, error) {
+		year := int32(input.Year)
+		month := int32(input.Month)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	if month <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidMonth
-	}
+		reqService := &pb.FindMonthlyTransferStatusCardNumber{
+			Year:       year,
+			Month:      month,
+			CardNumber: cardNumber,
+		}
 
-	if cardNumber == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferStatusFailedByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransferStatusFailedByCardNumber")
+		}
 
-	reqService := &pb.FindMonthlyTransferStatusCardNumber{
-		Year:       year,
-		Month:      month,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferStatusFailedByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthStatusFailed(res)
-
-	return so, nil
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthStatusFailed(res)
+		return so, nil
+	})
 }
 
 // FindYearlyTransferStatusFailedByCardNumber is the resolver for the findYearlyTransferStatusFailedByCardNumber field.
 func (r *queryResolver) FindYearlyTransferStatusFailedByCardNumber(ctx context.Context, input model.FindYearTransferStatusCardNumber) (*model.APIResponseTransferYearStatusFailed, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransferStatusFailedByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransferYearStatusFailed, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	if cardNumber == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		reqService := &pb.FindYearTransferStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
 
-	reqService := &pb.FindYearTransferStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
+		res, err := r.TransferGraphql.TransferClient.FindYearlyTransferStatusFailedByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransferStatusFailedByCardNumber")
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindYearlyTransferStatusFailedByCardNumber(ctx, reqService)
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearStatusFailed(res)
+		return so, nil
+	})
+}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+// FindMonthlyTransferStatusSuccess is the resolver for the findMonthlyTransferStatusSuccess field.
+func (r *queryResolver) FindMonthlyTransferStatusSuccess(ctx context.Context, input model.FindMonthlyTransferStatus) (*model.APIResponseTransferMonthStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransferStatusSuccess", ctx, func(ctx context.Context) (*model.APIResponseTransferMonthStatusSuccess, error) {
+		year := int(input.Year)
+		month := int(input.Month)
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearStatusFailed(res)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
 
-	return so, nil
+		cachedData, found := r.TransferGraphql.Cache.GetCachedMonthTransferStatusSuccess(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyTransferStatus{
+			Year:  int32(year),
+			Month: int32(month),
+		}
+
+		res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferStatusSuccess(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransferStatusSuccess")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthStatusSuccess(res)
+
+		r.TransferGraphql.Cache.SetCachedMonthTransferStatusSuccess(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTransferStatusSuccess is the resolver for the findYearlyTransferStatusSuccess field.
+func (r *queryResolver) FindYearlyTransferStatusSuccess(ctx context.Context, input model.FindYearTransferStatus) (*model.APIResponseTransferYearStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransferStatusSuccess", ctx, func(ctx context.Context) (*model.APIResponseTransferYearStatusSuccess, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.TransferGraphql.Cache.GetCachedYearlyTransferStatusSuccess(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TransferGraphql.TransferClient.FindYearlyTransferStatusSuccess(ctx, &pb.FindYearTransferStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransferStatusSuccess")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearStatusSuccess(res)
+
+		r.TransferGraphql.Cache.SetCachedYearlyTransferStatusSuccess(ctx, year, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTransferStatusFailed is the resolver for the findMonthlyTransferStatusFailed field.
+func (r *queryResolver) FindMonthlyTransferStatusFailed(ctx context.Context, input model.FindMonthlyTransferStatus) (*model.APIResponseTransferMonthStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransferStatusFailed", ctx, func(ctx context.Context) (*model.APIResponseTransferMonthStatusFailed, error) {
+		year := int(input.Year)
+		month := int(input.Month)
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+
+		cachedData, found := r.TransferGraphql.Cache.GetCachedMonthTransferStatusFailed(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyTransferStatus{
+			Year:  int32(year),
+			Month: int32(month),
+		}
+
+		res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferStatusFailed(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransferStatusFailed")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthStatusFailed(res)
+
+		r.TransferGraphql.Cache.SetCachedMonthTransferStatusFailed(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTransferStatusFailed is the resolver for the findYearlyTransferStatusFailed field.
+func (r *queryResolver) FindYearlyTransferStatusFailed(ctx context.Context, input model.FindYearTransferStatus) (*model.APIResponseTransferYearStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransferStatusFailed", ctx, func(ctx context.Context) (*model.APIResponseTransferYearStatusFailed, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+
+		cachedData, found := r.TransferGraphql.Cache.GetCachedYearlyTransferStatusFailed(ctx, year)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TransferGraphql.TransferClient.FindYearlyTransferStatusFailed(ctx, &pb.FindYearTransferStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransferStatusFailed")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearStatusFailed(res)
+
+		r.TransferGraphql.Cache.SetCachedYearlyTransferStatusFailed(ctx, year, so)
+
+		return so, nil
+	})
 }
 
 // FindMonthlyTransferAmounts is the resolver for the findMonthlyTransferAmounts field.
 func (r *queryResolver) FindMonthlyTransferAmounts(ctx context.Context, input model.FindYearTransferStatus) (*model.APIResponseTransferMonthAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransferAmounts", ctx, func(ctx context.Context) (*model.APIResponseTransferMonthAmount, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.TransferGraphql.Cache.GetCachedMonthTransferAmounts(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferAmounts(ctx, &pb.FindYearTransferStatus{
-		Year: year,
+		res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferAmounts(ctx, &pb.FindYearTransferStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransferAmounts")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthAmount(res)
+
+		r.TransferGraphql.Cache.SetCachedMonthTransferAmounts(ctx, year, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthAmount(res)
-
-	return so, nil
 }
 
 // FindYearlyTransferAmounts is the resolver for the findYearlyTransferAmounts field.
 func (r *queryResolver) FindYearlyTransferAmounts(ctx context.Context, input model.FindYearTransferStatus) (*model.APIResponseTransferYearAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransferAmounts", ctx, func(ctx context.Context) (*model.APIResponseTransferYearAmount, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.TransferGraphql.Cache.GetCachedYearlyTransferAmounts(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindYearlyTransferAmounts(ctx, &pb.FindYearTransferStatus{
-		Year: year,
+		res, err := r.TransferGraphql.TransferClient.FindYearlyTransferAmounts(ctx, &pb.FindYearTransferStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransferAmounts")
+		}
+
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearAmount(res)
+
+		r.TransferGraphql.Cache.SetCachedYearlyTransferAmounts(ctx, year, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearAmount(res)
-
-	return so, nil
 }
 
 // FindMonthlyTransferAmountsBySenderCardNumber is the resolver for the findMonthlyTransferAmountsBySenderCardNumber field.
 func (r *queryResolver) FindMonthlyTransferAmountsBySenderCardNumber(ctx context.Context, input model.FindByCardNumberTransferRequest) (*model.APIResponseTransferMonthAmount, error) {
-	year := int32(input.Year)
-	sender := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransferAmountsBySenderCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransferMonthAmount, error) {
+		year := int32(input.Year)
+		sender := input.CardNumber
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
-	if sender == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if sender == "" {
+			return nil, errors.NewBadRequestError("invalid request: sender card number cannot be empty")
+		}
 
-	reqService := &pb.FindByCardNumberTransferRequest{
-		Year:       year,
-		CardNumber: sender,
-	}
+		cachedData, found := r.TransferGraphql.Cache.GetMonthlyTransferAmountsBySenderCard(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferAmountsBySenderCardNumber(ctx, reqService)
+		reqService := &pb.FindByCardNumberTransferRequest{
+			Year:       year,
+			CardNumber: sender,
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferAmountsBySenderCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransferAmountsBySenderCardNumber")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthAmount(res)
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthAmount(res)
 
-	return so, nil
+		r.TransferGraphql.Cache.SetMonthlyTransferAmountsBySenderCard(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindMonthlyTransferAmountsByReceiverCardNumber is the resolver for the findMonthlyTransferAmountsByReceiverCardNumber field.
 func (r *queryResolver) FindMonthlyTransferAmountsByReceiverCardNumber(ctx context.Context, input model.FindByCardNumberTransferRequest) (*model.APIResponseTransferMonthAmount, error) {
-	year := int32(input.Year)
-	receiver := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransferAmountsByReceiverCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransferMonthAmount, error) {
+		year := int32(input.Year)
+		receiver := input.CardNumber
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
-	if receiver == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if receiver == "" {
+			return nil, errors.NewBadRequestError("invalid request: receiver card number cannot be empty")
+		}
 
-	reqService := &pb.FindByCardNumberTransferRequest{
-		Year:       year,
-		CardNumber: receiver,
-	}
+		cachedData, found := r.TransferGraphql.Cache.GetMonthlyTransferAmountsByReceiverCard(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferAmountsByReceiverCardNumber(ctx, reqService)
+		reqService := &pb.FindByCardNumberTransferRequest{
+			Year:       year,
+			CardNumber: receiver,
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.TransferGraphql.TransferClient.FindMonthlyTransferAmountsByReceiverCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransferAmountsByReceiverCardNumber")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthAmount(res)
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferMonthAmount(res)
 
-	return so, nil
+		r.TransferGraphql.Cache.SetMonthlyTransferAmountsByReceiverCard(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyTransferAmountsBySenderCardNumber is the resolver for the findYearlyTransferAmountsBySenderCardNumber field.
 func (r *queryResolver) FindYearlyTransferAmountsBySenderCardNumber(ctx context.Context, input model.FindByCardNumberTransferRequest) (*model.APIResponseTransferYearAmount, error) {
-	year := int32(input.Year)
-	sender := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransferAmountsBySenderCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransferYearAmount, error) {
+		year := int32(input.Year)
+		sender := input.CardNumber
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
-	if sender == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if sender == "" {
+			return nil, errors.NewBadRequestError("invalid request: sender card number cannot be empty")
+		}
 
-	reqService := &pb.FindByCardNumberTransferRequest{
-		Year:       year,
-		CardNumber: sender,
-	}
+		cachedData, found := r.TransferGraphql.Cache.GetYearlyTransferAmountsBySenderCard(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindYearlyTransferAmountsBySenderCardNumber(ctx, reqService)
+		reqService := &pb.FindByCardNumberTransferRequest{
+			Year:       year,
+			CardNumber: sender,
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.TransferGraphql.TransferClient.FindYearlyTransferAmountsBySenderCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransferAmountsBySenderCardNumber")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearAmount(res)
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearAmount(res)
 
-	return so, nil
+		r.TransferGraphql.Cache.SetYearlyTransferAmountsBySenderCard(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyTransferAmountsByReceiverCardNumber is the resolver for the findYearlyTransferAmountsByReceiverCardNumber field.
 func (r *queryResolver) FindYearlyTransferAmountsByReceiverCardNumber(ctx context.Context, input model.FindByCardNumberTransferRequest) (*model.APIResponseTransferYearAmount, error) {
-	year := int32(input.Year)
-	receiver := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransferAmountsByReceiverCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransferYearAmount, error) {
+		year := int32(input.Year)
+		receiver := input.CardNumber
 
-	if year <= 0 {
-		return nil, transfer_errors.ErrGraphqlInvalidYear
-	}
-	if receiver == "" {
-		return nil, transfer_errors.ErrGraphqlInvalidCardNumber
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if receiver == "" {
+			return nil, errors.NewBadRequestError("invalid request: receiver card number cannot be empty")
+		}
 
-	reqService := &pb.FindByCardNumberTransferRequest{
-		Year:       year,
-		CardNumber: receiver,
-	}
+		cachedData, found := r.TransferGraphql.Cache.GetYearlyTransferAmountsByReceiverCard(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransferGraphql.TransferClient.FindYearlyTransferAmountsByReceiverCardNumber(ctx, reqService)
+		reqService := &pb.FindByCardNumberTransferRequest{
+			Year:       year,
+			CardNumber: receiver,
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.TransferGraphql.TransferClient.FindYearlyTransferAmountsByReceiverCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransferAmountsByReceiverCardNumber")
+		}
 
-	so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearAmount(res)
+		so := r.TransferGraphql.Mapping.ToGraphqlResponseTransferYearAmount(res)
 
-	return so, nil
+		r.TransferGraphql.Cache.SetYearlyTransferAmountsByReceiverCard(ctx, &input, so)
+
+		return so, nil
+	})
 }

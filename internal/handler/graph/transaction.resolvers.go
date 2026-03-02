@@ -6,774 +6,1065 @@ package graph
 
 import (
 	"context"
-	"fmt"
+
+	errorstd "errors"
 	"time"
 
-	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/response"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/domain/requests"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/model"
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
-	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors/transaction_errors"
+	"github.com/MamangRust/paymentgateway-graphql-grpc/pkg/errors"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // CreateTransaction is the resolver for the createTransaction field.
 func (r *mutationResolver) CreateTransaction(ctx context.Context, input model.CreateTransactionRequest) (*model.APIResponseTransaction, error) {
-	ok, err := r.TransactionGraphql.Permission.ValidateApiKey(input.APIKey)
+	return ResolverHandle(r.ResolverHandle, "CreateTransaction", ctx, func(ctx context.Context) (*model.APIResponseTransaction, error) {
+		ok, err := r.TransactionGraphql.Permission.ValidateApiKey(ctx, input.APIKey)
+		if err != nil {
+			return nil, errors.NewInternalError(
+				errorstd.New("failed to validate API key"),
+			)
+		}
+		if !ok {
+			return nil, errors.NewInternalError(
+				errorstd.New("invalid API key"),
+			)
+		}
 
-	if err != nil {
-		return nil, fmt.Errorf("failed to validate API key: %w", err)
-	}
-	if !ok {
-		return nil, fmt.Errorf("unauthorized: invalid API key")
-	}
+		transactionTime, err := time.Parse("2006-01-02", input.TransactionTime)
+		if err != nil {
+			return nil, errors.NewBadRequestError(
+				"transaction_time must be in YYYY-MM-DD format",
+			)
+		}
 
-	transactionTime, err := time.Parse("2006-01-02", input.TransactionTime)
-	merchantId := int(input.MerchantID)
+		merchantId := int(input.MerchantID)
+		req := requests.CreateTransactionRequest{
+			CardNumber:      input.CardNumber,
+			Amount:          int(input.Amount),
+			PaymentMethod:   input.PaymentMethod,
+			MerchantID:      &merchantId,
+			TransactionTime: transactionTime,
+		}
 
-	if err != nil {
-		return nil, fmt.Errorf("invalid date format for transactionTime: %v (expected YYYY-MM-DD)", err)
-	}
-	req := &pb.CreateTransactionRequest{
-		ApiKey:          input.APIKey,
-		CardNumber:      input.CardNumber,
-		Amount:          int32(input.Amount),
-		PaymentMethod:   input.PaymentMethod,
-		MerchantId:      int32(merchantId),
-		TransactionTime: timestamppb.New(transactionTime),
-	}
+		if err := req.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	res, errResp := r.TransactionGraphql.TransactionClient.CreateTransaction(ctx, req)
+		reqPb := &pb.CreateTransactionRequest{
+			ApiKey:          input.APIKey,
+			CardNumber:      req.CardNumber,
+			Amount:          int32(req.Amount),
+			PaymentMethod:   req.PaymentMethod,
+			MerchantId:      int32(merchantId),
+			TransactionTime: timestamppb.New(transactionTime),
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		res, err := r.TransactionGraphql.TransactionClient.CreateTransaction(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "CreateTransaction")
+		}
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransaction(res)
-
-	return so, nil
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransaction(res)
+		return so, nil
+	})
 }
 
 // UpdateTransaction is the resolver for the updateTransaction field.
 func (r *mutationResolver) UpdateTransaction(ctx context.Context, input model.UpdateTransactionRequest) (*model.APIResponseTransaction, error) {
-	id := int32(input.ID)
+	return ResolverHandle(r.ResolverHandle, "UpdateTransaction", ctx, func(ctx context.Context) (*model.APIResponseTransaction, error) {
+		id := int(input.ID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transaction ID cannot be zero")
+		}
 
-	if id == 0 {
-		return nil, transaction_errors.ErrGraphqlTransactionInvalidID
-	}
+		ok, err := r.TransactionGraphql.Permission.ValidateApiKey(ctx, input.APIKey)
+		if err != nil {
+			return nil, errors.NewInternalError(
+				errorstd.New("failed to validate API key"),
+			)
+		}
+		if !ok {
+			return nil, errors.NewInternalError(
+				errorstd.New("invalid API key"),
+			)
+		}
 
-	ok, err := r.TransactionGraphql.Permission.ValidateApiKey(input.APIKey)
+		transactionTime, err := time.Parse("2006-01-02", input.TransactionTime)
+		if err != nil {
+			return nil, errors.NewBadRequestError(
+				"transaction_time must be in YYYY-MM-DD format",
+			)
+		}
 
-	if err != nil {
-		return nil, fmt.Errorf("failed to validate API key: %w", err)
-	}
-	if !ok {
-		return nil, fmt.Errorf("unauthorized: invalid API key")
-	}
+		merchantId := int(input.MerchantID)
+		req := requests.UpdateTransactionRequest{
+			TransactionID:   &id,
+			CardNumber:      input.CardNumber,
+			Amount:          int(input.Amount),
+			PaymentMethod:   input.PaymentMethod,
+			MerchantID:      &merchantId,
+			TransactionTime: transactionTime,
+		}
 
-	transactionTime, err := time.Parse("2006-01-02", input.TransactionTime)
-	merchantId := int32(input.MerchantID)
+		if err := req.Validate(); err != nil {
+			validations := r.parseValidationErrors(err)
+			return nil, errors.NewValidationError(validations)
+		}
 
-	if err != nil {
-		return nil, fmt.Errorf("invalid date format for transactionTime: %v (expected YYYY-MM-DD)", err)
-	}
-	req := &pb.UpdateTransactionRequest{
-		TransactionId:   id,
-		CardNumber:      input.CardNumber,
-		Amount:          int32(input.Amount),
-		PaymentMethod:   input.PaymentMethod,
-		MerchantId:      merchantId,
-		TransactionTime: timestamppb.New(transactionTime),
-	}
+		reqPb := &pb.UpdateTransactionRequest{
+			TransactionId:   int32(*req.TransactionID),
+			CardNumber:      req.CardNumber,
+			Amount:          int32(req.Amount),
+			PaymentMethod:   req.PaymentMethod,
+			MerchantId:      int32(*req.MerchantID),
+			TransactionTime: timestamppb.New(req.TransactionTime),
+		}
 
-	res, errResp := r.TransactionGraphql.TransactionClient.UpdateTransaction(ctx, req)
+		res, err := r.TransactionGraphql.TransactionClient.UpdateTransaction(ctx, reqPb)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "UpdateTransaction")
+		}
 
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransaction(res)
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransaction(res)
+		r.TransactionGraphql.Cache.DeleteTransactionCache(ctx, id)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // TrashedTransaction is the resolver for the trashedTransaction field.
 func (r *mutationResolver) TrashedTransaction(ctx context.Context, input model.FindByIDTransactionRequest) (*model.APIResponseTransactionDeleteAt, error) {
-	id := int32(input.TransactionID)
+	return ResolverHandle(r.ResolverHandle, "TrashedTransaction", ctx, func(ctx context.Context) (*model.APIResponseTransactionDeleteAt, error) {
+		id := int32(input.TransactionID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transaction ID cannot be zero")
+		}
 
-	if id == 0 {
-		return nil, transaction_errors.ErrGraphqlTransactionInvalidID
-	}
+		res, err := r.TransactionGraphql.TransactionClient.TrashedTransaction(ctx, &pb.FindByIdTransactionRequest{
+			TransactionId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "TrashedTransaction")
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.TrashedTransaction(ctx, &pb.FindByIdTransactionRequest{
-		TransactionId: id,
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionDeleteAt(res)
+
+		r.TransactionGraphql.Cache.DeleteTransactionCache(ctx, int(id))
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionDeleteAt(res)
-
-	return so, nil
 }
 
 // RestoreTransaction is the resolver for the restoreTransaction field.
 func (r *mutationResolver) RestoreTransaction(ctx context.Context, input model.FindByIDTransactionRequest) (*model.APIResponseTransactionDeleteAt, error) {
-	id := int32(input.TransactionID)
+	return ResolverHandle(r.ResolverHandle, "RestoreTransaction", ctx, func(ctx context.Context) (*model.APIResponseTransactionDeleteAt, error) {
+		id := int32(input.TransactionID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transaction ID cannot be zero")
+		}
 
-	if id == 0 {
-		return nil, transaction_errors.ErrGraphqlTransactionInvalidID
-	}
+		res, err := r.TransactionGraphql.TransactionClient.RestoreTransaction(ctx, &pb.FindByIdTransactionRequest{
+			TransactionId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreTransaction")
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.RestoreTransaction(ctx, &pb.FindByIdTransactionRequest{
-		TransactionId: id,
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionDeleteAt(res)
+
+		r.TransactionGraphql.Cache.DeleteTransactionCache(ctx, int(id))
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionDeleteAt(res)
-
-	return so, nil
 }
 
 // DeleteTransactionPermanent is the resolver for the deleteTransactionPermanent field.
 func (r *mutationResolver) DeleteTransactionPermanent(ctx context.Context, input model.FindByIDTransactionRequest) (*model.APIResponseTransactionDelete, error) {
-	id := int32(input.TransactionID)
+	return ResolverHandle(r.ResolverHandle, "DeleteTransactionPermanent", ctx, func(ctx context.Context) (*model.APIResponseTransactionDelete, error) {
+		id := int32(input.TransactionID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transaction ID cannot be zero")
+		}
 
-	if id == 0 {
-		return nil, transaction_errors.ErrGraphqlTransactionInvalidID
-	}
+		res, err := r.TransactionGraphql.TransactionClient.DeleteTransactionPermanent(ctx, &pb.FindByIdTransactionRequest{
+			TransactionId: id,
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteTransactionPermanent")
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.DeleteTransactionPermanent(ctx, &pb.FindByIdTransactionRequest{
-		TransactionId: id,
+		so := r.TransactionGraphql.Mapping.ToGraphqlTransactionDelete(res)
+
+		r.TransactionGraphql.Cache.DeleteTransactionCache(ctx, int(id))
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlTransactionDelete(res)
-
-	return so, nil
 }
 
 // RestoreAllTransactions is the resolver for the restoreAllTransactions field.
 func (r *mutationResolver) RestoreAllTransactions(ctx context.Context) (*model.APIResponseTransactionAll, error) {
-	res, err := r.TransactionGraphql.TransactionClient.RestoreAllTransaction(ctx, &emptypb.Empty{})
+	return ResolverHandle(r.ResolverHandle, "RestoreAllTransactions", ctx, func(ctx context.Context) (*model.APIResponseTransactionAll, error) {
+		res, err := r.TransactionGraphql.TransactionClient.RestoreAllTransaction(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "RestoreAllTransactions")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlTransactionAll(res)
-
-	return so, nil
+		so := r.TransactionGraphql.Mapping.ToGraphqlTransactionAll(res)
+		return so, nil
+	})
 }
 
 // DeleteAllTransactionsPermanent is the resolver for the deleteAllTransactionsPermanent field.
 func (r *mutationResolver) DeleteAllTransactionsPermanent(ctx context.Context) (*model.APIResponseTransactionAll, error) {
-	res, err := r.TransactionGraphql.TransactionClient.DeleteAllTransactionPermanent(ctx, &emptypb.Empty{})
+	return ResolverHandle(r.ResolverHandle, "DeleteAllTransactionsPermanent", ctx, func(ctx context.Context) (*model.APIResponseTransactionAll, error) {
+		res, err := r.TransactionGraphql.TransactionClient.DeleteAllTransactionPermanent(ctx, &emptypb.Empty{})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "DeleteAllTransactionsPermanent")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlTransactionAll(res)
-
-	return so, nil
+		so := r.TransactionGraphql.Mapping.ToGraphqlTransactionAll(res)
+		return so, nil
+	})
 }
 
 // FindAllTransactions is the resolver for the findAllTransactions field.
 func (r *queryResolver) FindAllTransactions(ctx context.Context, input *model.FindAllTransactionRequest) (*model.APIResponsePaginationTransaction, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindAllTransactions", ctx, func(ctx context.Context) (*model.APIResponsePaginationTransaction, error) {
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	reqService := &pb.FindAllTransactionRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	transactions, errResp := r.TransactionGraphql.TransactionClient.FindAllTransaction(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlPaginationTransaction(transactions)
+		// Use a normalized struct for the cache key
+		input := &model.FindAllTransactionRequest{
+			Page:     &page,
+			PageSize: &pageSize,
+			Search:   &search,
+		}
 
-	return so, nil
+		cachedData, found := r.TransactionGraphql.Cache.GetCachedTransactionsCache(ctx, input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindAllTransactionRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		transactions, err := r.TransactionGraphql.TransactionClient.FindAllTransaction(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindAllTransactions")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlPaginationTransaction(transactions)
+
+		r.TransactionGraphql.Cache.SetCachedTransactionsCache(ctx, input, so)
+
+		return so, nil
+	})
 }
 
 // FindAllTransactionsByCardNumber is the resolver for the findAllTransactionsByCardNumber field.
 func (r *queryResolver) FindAllTransactionsByCardNumber(ctx context.Context, input *model.FindAllTransactionCardNumberRequest) (*model.APIResponsePaginationTransaction, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindAllTransactionsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponsePaginationTransaction, error) {
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
+		cardNumber := ""
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+			cardNumber = input.CardNumber
+		}
 
-	reqService := &pb.FindAllTransactionCardNumberRequest{
-		Page:       page,
-		PageSize:   pageSize,
-		Search:     *search,
-		CardNumber: cardNumber,
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	transactions, errResp := r.TransactionGraphql.TransactionClient.FindAllTransactionByCardNumber(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetCachedTransactionByCardNumberCache(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlPaginationTransaction(transactions)
+		reqService := &pb.FindAllTransactionCardNumberRequest{
+			Page:       page,
+			PageSize:   pageSize,
+			Search:     search,
+			CardNumber: cardNumber,
+		}
 
-	return so, nil
+		transactions, err := r.TransactionGraphql.TransactionClient.FindAllTransactionByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindAllTransactionsByCardNumber")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlPaginationTransaction(transactions)
+
+		r.TransactionGraphql.Cache.SetCachedTransactionByCardNumberCache(ctx, input, so)
+
+		return so, nil
+	})
 }
 
 // FindTransactionByID is the resolver for the findTransactionById field.
 func (r *queryResolver) FindTransactionByID(ctx context.Context, input *model.FindByIDTransactionRequest) (*model.APIResponseTransaction, error) {
-	id := int32(input.TransactionID)
+	return ResolverHandle(r.ResolverHandle, "FindTransactionByID", ctx, func(ctx context.Context) (*model.APIResponseTransaction, error) {
+		if input == nil {
+			return nil, errors.NewBadRequestError("invalid request: input cannot be nil")
+		}
 
-	if id == 0 {
-		return nil, transaction_errors.ErrGraphqlTransactionInvalidID
-	}
+		id := int(input.TransactionID)
+		if id == 0 {
+			return nil, errors.NewBadRequestError("invalid request: transaction ID cannot be zero")
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindByIdTransaction(ctx, &pb.FindByIdTransactionRequest{
-		TransactionId: id,
+		cachedData, found := r.TransactionGraphql.Cache.GetCachedTransactionCache(ctx, id)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TransactionGraphql.TransactionClient.FindByIdTransaction(ctx, &pb.FindByIdTransactionRequest{
+			TransactionId: int32(id),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindTransactionByID")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransaction(res)
+
+		r.TransactionGraphql.Cache.SetCachedTransactionCache(ctx, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransaction(res)
-
-	return so, nil
 }
 
 // FindTransactionByMerchantID is the resolver for the findTransactionByMerchantId field.
 func (r *queryResolver) FindTransactionByMerchantID(ctx context.Context, input *model.FindTransactionByMerchantIDRequest) (*model.APIResponseTransactions, error) {
-	id := int32(input.MerchantID)
+	return ResolverHandle(r.ResolverHandle, "FindTransactionByMerchantID", ctx, func(ctx context.Context) (*model.APIResponseTransactions, error) {
+		if input == nil {
+			return nil, errors.NewBadRequestError("invalid request: input cannot be nil")
+		}
 
-	if id == 0 {
-		return nil, transaction_errors.ErrGraphqlTransactionInvalidMerchantID
-	}
+		merchantId := int(input.MerchantID)
+		if merchantId == 0 {
+			return nil, errors.NewBadRequestError("invalid request: merchant ID cannot be zero")
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindTransactionByMerchantId(ctx, &pb.FindTransactionByMerchantIdRequest{
-		MerchantId: id,
+		cachedData, found := r.TransactionGraphql.Cache.GetCachedTransactionByMerchantIdCache(ctx, merchantId)
+		if found {
+			return cachedData, nil
+		}
+
+		res, err := r.TransactionGraphql.TransactionClient.FindTransactionByMerchantId(ctx, &pb.FindTransactionByMerchantIdRequest{
+			MerchantId: int32(merchantId),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindTransactionByMerchantID")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactions(res)
+
+		r.TransactionGraphql.Cache.SetCachedTransactionByMerchantIdCache(ctx, merchantId, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactions(res)
-
-	return so, nil
 }
 
 // FindActiveTransactions is the resolver for the findActiveTransactions field.
 func (r *queryResolver) FindActiveTransactions(ctx context.Context, input *model.FindAllTransactionRequest) (*model.APIResponsePaginationTransactionDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindActiveTransactions", ctx, func(ctx context.Context) (*model.APIResponsePaginationTransactionDeleteAt, error) {
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	reqService := &pb.FindAllTransactionRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	transactions, errResp := r.TransactionGraphql.TransactionClient.FindByActiveTransaction(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlPaginationTransactionDeleteAt(transactions)
+		cachedData, found := r.TransactionGraphql.Cache.GetCachedTransactionActiveCache(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		reqService := &pb.FindAllTransactionRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		transactions, err := r.TransactionGraphql.TransactionClient.FindByActiveTransaction(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindActiveTransactions")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlPaginationTransactionDeleteAt(transactions)
+
+		r.TransactionGraphql.Cache.SetCachedTransactionActiveCache(ctx, input, so)
+
+		return so, nil
+	})
 }
 
 // FindTrashedTransactions is the resolver for the findTrashedTransactions field.
 func (r *queryResolver) FindTrashedTransactions(ctx context.Context, input *model.FindAllTransactionRequest) (*model.APIResponsePaginationTransactionDeleteAt, error) {
-	page := int32(*input.Page)
-	pageSize := int32(*input.PageSize)
-	search := input.Search
+	return ResolverHandle(r.ResolverHandle, "FindTrashedTransactions", ctx, func(ctx context.Context) (*model.APIResponsePaginationTransactionDeleteAt, error) {
 
-	if page <= 0 {
-		page = 1
-	}
-	if pageSize <= 0 {
-		pageSize = 10
-	}
+		page := int32(1)
+		pageSize := int32(10)
+		search := ""
 
-	reqService := &pb.FindAllTransactionRequest{
-		Page:     page,
-		PageSize: pageSize,
-		Search:   *search,
-	}
+		if input != nil {
+			if input.Page != nil {
+				page = int32(*input.Page)
+			}
+			if input.PageSize != nil {
+				pageSize = int32(*input.PageSize)
+			}
+			if input.Search != nil {
+				search = *input.Search
+			}
+		}
 
-	transactions, errResp := r.TransactionGraphql.TransactionClient.FindByTrashedTransaction(ctx, reqService)
-	if errResp != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(errResp)
-	}
+		if page <= 0 {
+			page = 1
+		}
+		if pageSize <= 0 {
+			pageSize = 10
+		}
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlPaginationTransactionDeleteAt(transactions)
+		cachedData, found := r.TransactionGraphql.Cache.GetCachedTransactionTrashedCache(ctx, input)
+		if found {
+			return cachedData, nil
+		}
 
-	return so, nil
+		reqService := &pb.FindAllTransactionRequest{
+			Page:     page,
+			PageSize: pageSize,
+			Search:   search,
+		}
+
+		transactions, err := r.TransactionGraphql.TransactionClient.FindByTrashedTransaction(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindTrashedTransactions")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlPaginationTransactionDeleteAt(transactions)
+
+		r.TransactionGraphql.Cache.SetCachedTransactionTrashedCache(ctx, input, so)
+
+		return so, nil
+	})
 }
+
+// Assuming this struct exists in your `requests` package for the cache key.
+// type MonthStatusTransaction struct {
+//     Year  int
+//     Month int
+// }
 
 // FindMonthlyTransactionStatusSuccess is the resolver for the findMonthlyTransactionStatusSuccess field.
 func (r *queryResolver) FindMonthlyTransactionStatusSuccess(ctx context.Context, input model.FindMonthlyTransactionStatus) (*model.APIResponseTransactionMonthStatusSuccess, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransactionStatusSuccess", ctx, func(ctx context.Context) (*model.APIResponseTransactionMonthStatusSuccess, error) {
+		year := int(input.Year)
+		month := int(input.Month)
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
 
-	if month <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidMonth
-	}
+		// Create a struct for the cache key based on the interface requirement
+		cacheKey := &requests.MonthStatusTransaction{
+			Year:  year,
+			Month: month,
+		}
 
-	reqService := &pb.FindMonthlyTransactionStatus{
-		Year:  year,
-		Month: month,
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetMonthTransactionStatusSuccessCache(ctx, cacheKey)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindMonthlyTransactionStatusSuccess(ctx, reqService)
+		reqService := &pb.FindMonthlyTransactionStatus{
+			Year:  int32(year),
+			Month: int32(month),
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.TransactionGraphql.TransactionClient.FindMonthlyTransactionStatusSuccess(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransactionStatusSuccess")
+		}
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthStatusSuccess(res)
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthStatusSuccess(res)
 
-	return so, nil
+		r.TransactionGraphql.Cache.SetMonthTransactionStatusSuccessCache(ctx, cacheKey, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyTransactionStatusSuccess is the resolver for the findYearlyTransactionStatusSuccess field.
 func (r *queryResolver) FindYearlyTransactionStatusSuccess(ctx context.Context, input model.FindYearTransactionStatus) (*model.APIResponseTransactionYearStatusSuccess, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransactionStatusSuccess", ctx, func(ctx context.Context) (*model.APIResponseTransactionYearStatusSuccess, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetYearTransactionStatusSuccessCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	reqService := &pb.FindYearTransactionStatus{
-		Year: year,
-	}
+		reqService := &pb.FindYearTransactionStatus{
+			Year: int32(year),
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindYearlyTransactionStatusSuccess(ctx, reqService)
+		res, err := r.TransactionGraphql.TransactionClient.FindYearlyTransactionStatusSuccess(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransactionStatusSuccess")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearStatusSuccess(res)
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearStatusSuccess(res)
+		r.TransactionGraphql.Cache.SetYearTransactionStatusSuccessCache(ctx, year, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindMonthlyTransactionStatusFailed is the resolver for the findMonthlyTransactionStatusFailed field.
 func (r *queryResolver) FindMonthlyTransactionStatusFailed(ctx context.Context, input model.FindMonthlyTransactionStatus) (*model.APIResponseTransactionMonthStatusFailed, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransactionStatusFailed", ctx, func(ctx context.Context) (*model.APIResponseTransactionMonthStatusFailed, error) {
+		year := int(input.Year)
+		month := int(input.Month)
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
 
-	if month <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidMonth
-	}
+		// Create a struct for the cache key based on the interface requirement
+		cacheKey := &requests.MonthStatusTransaction{
+			Year:  year,
+			Month: month,
+		}
 
-	reqService := &pb.FindMonthlyTransactionStatus{
-		Year:  year,
-		Month: month,
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetMonthTransactionStatusFailedCache(ctx, cacheKey)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindMonthlyTransactionStatusFailed(ctx, reqService)
+		reqService := &pb.FindMonthlyTransactionStatus{
+			Year:  int32(year),
+			Month: int32(month),
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		res, err := r.TransactionGraphql.TransactionClient.FindMonthlyTransactionStatusFailed(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransactionStatusFailed")
+		}
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthStatusFailed(res)
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthStatusFailed(res)
 
-	return so, nil
+		r.TransactionGraphql.Cache.SetMonthTransactionStatusFailedCache(ctx, cacheKey, so)
+
+		return so, nil
+	})
 }
 
 // FindYearlyTransactionStatusFailed is the resolver for the findYearlyTransactionStatusFailed field.
 func (r *queryResolver) FindYearlyTransactionStatusFailed(ctx context.Context, input model.FindYearTransactionStatus) (*model.APIResponseTransactionYearStatusFailed, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransactionStatusFailed", ctx, func(ctx context.Context) (*model.APIResponseTransactionYearStatusFailed, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetYearTransactionStatusFailedCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	reqService := &pb.FindYearTransactionStatus{
-		Year: year,
-	}
+		reqService := &pb.FindYearTransactionStatus{
+			Year: int32(year),
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindYearlyTransactionStatusFailed(ctx, reqService)
+		res, err := r.TransactionGraphql.TransactionClient.FindYearlyTransactionStatusFailed(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransactionStatusFailed")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearStatusFailed(res)
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearStatusFailed(res)
+		r.TransactionGraphql.Cache.SetYearTransactionStatusFailedCache(ctx, year, so)
 
-	return so, nil
-}
-
-// FindMonthlyTransactionStatusSuccessByCardNumber is the resolver for the findMonthlyTransactionStatusSuccessByCardNumber field.
-func (r *queryResolver) FindMonthlyTransactionStatusSuccessByCardNumber(ctx context.Context, input model.FindMonthlyTransactionStatusCardNumber) (*model.APIResponseTransactionMonthStatusSuccess, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
-
-	if month <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidMonth
-	}
-
-	if cardNumber == "" {
-		return nil, transaction_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindMonthlyTransactionStatusCardNumber{
-		Year:       year,
-		Month:      month,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TransactionGraphql.TransactionClient.FindMonthlyTransactionStatusSuccessByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindYearlyTransactionStatusSuccessByCardNumber is the resolver for the findYearlyTransactionStatusSuccessByCardNumber field.
-func (r *queryResolver) FindYearlyTransactionStatusSuccessByCardNumber(ctx context.Context, input model.FindYearTransactionStatusCardNumber) (*model.APIResponseTransactionYearStatusSuccess, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, transaction_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearTransactionStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TransactionGraphql.TransactionClient.FindYearlyTransactionStatusSuccessByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearStatusSuccess(res)
-
-	return so, nil
-}
-
-// FindMonthlyTransactionStatusFailedByCardNumber is the resolver for the findMonthlyTransactionStatusFailedByCardNumber field.
-func (r *queryResolver) FindMonthlyTransactionStatusFailedByCardNumber(ctx context.Context, input model.FindMonthlyTransactionStatusCardNumber) (*model.APIResponseTransactionMonthStatusFailed, error) {
-	year := int32(input.Year)
-	month := int32(input.Month)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
-
-	if month <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidMonth
-	}
-
-	if cardNumber == "" {
-		return nil, transaction_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindMonthlyTransactionStatusCardNumber{
-		Year:       year,
-		Month:      month,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TransactionGraphql.TransactionClient.FindMonthlyTransactionStatusFailedByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthStatusFailed(res)
-
-	return so, nil
-}
-
-// FindYearlyTransactionStatusFailedByCardNumber is the resolver for the findYearlyTransactionStatusFailedByCardNumber field.
-func (r *queryResolver) FindYearlyTransactionStatusFailedByCardNumber(ctx context.Context, input model.FindYearTransactionStatusCardNumber) (*model.APIResponseTransactionYearStatusFailed, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
-
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
-
-	if cardNumber == "" {
-		return nil, transaction_errors.ErrGraphqlInvalidCardNumber
-	}
-
-	reqService := &pb.FindYearTransactionStatusCardNumber{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
-
-	res, err := r.TransactionGraphql.TransactionClient.FindYearlyTransactionStatusFailedByCardNumber(ctx, reqService)
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearStatusFailed(res)
-
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindMonthlyPaymentMethods is the resolver for the findMonthlyPaymentMethods field.
 func (r *queryResolver) FindMonthlyPaymentMethods(ctx context.Context, input model.FindYearTransactionStatus) (*model.APIResponseTransactionMonthMethod, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyPaymentMethods", ctx, func(ctx context.Context) (*model.APIResponseTransactionMonthMethod, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetMonthlyPaymentMethodsCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindMonthlyPaymentMethods(ctx, &pb.FindYearTransactionStatus{
-		Year: year,
+		res, err := r.TransactionGraphql.TransactionClient.FindMonthlyPaymentMethods(ctx, &pb.FindYearTransactionStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyPaymentMethods")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthMethod(res)
+
+		r.TransactionGraphql.Cache.SetMonthlyPaymentMethodsCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthMethod(res)
-
-	return so, nil
 }
 
 // FindYearlyPaymentMethods is the resolver for the findYearlyPaymentMethods field.
 func (r *queryResolver) FindYearlyPaymentMethods(ctx context.Context, input model.FindYearTransactionStatus) (*model.APIResponseTransactionYearMethod, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyPaymentMethods", ctx, func(ctx context.Context) (*model.APIResponseTransactionYearMethod, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetYearlyPaymentMethodsCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindYearlyPaymentMethods(ctx, &pb.FindYearTransactionStatus{
-		Year: year,
+		res, err := r.TransactionGraphql.TransactionClient.FindYearlyPaymentMethods(ctx, &pb.FindYearTransactionStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyPaymentMethods")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearMethod(res)
+
+		r.TransactionGraphql.Cache.SetYearlyPaymentMethodsCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearMethod(res)
-
-	return so, nil
 }
 
 // FindMonthlyAmounts is the resolver for the findMonthlyAmounts field.
 func (r *queryResolver) FindMonthlyAmounts(ctx context.Context, input model.FindYearTransactionStatus) (*model.APIResponseTransactionMonthAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyAmounts", ctx, func(ctx context.Context) (*model.APIResponseTransactionMonthAmount, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetMonthlyAmountsCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindMonthlyAmounts(ctx, &pb.FindYearTransactionStatus{
-		Year: year,
+		res, err := r.TransactionGraphql.TransactionClient.FindMonthlyAmounts(ctx, &pb.FindYearTransactionStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyAmounts")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthAmount(res)
+
+		r.TransactionGraphql.Cache.SetMonthlyAmountsCache(ctx, year, so)
+
+		return so, nil
 	})
-
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
-
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthAmount(res)
-
-	return so, nil
 }
 
 // FindYearlyAmounts is the resolver for the findYearlyAmounts field.
 func (r *queryResolver) FindYearlyAmounts(ctx context.Context, input model.FindYearTransactionStatus) (*model.APIResponseTransactionYearAmount, error) {
-	year := int32(input.Year)
+	return ResolverHandle(r.ResolverHandle, "FindYearlyAmounts", ctx, func(ctx context.Context) (*model.APIResponseTransactionYearAmount, error) {
+		year := int(input.Year)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetYearlyAmountsCache(ctx, year)
+		if found {
+			return cachedData, nil
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindYearlyAmounts(ctx, &pb.FindYearTransactionStatus{
-		Year: year,
+		res, err := r.TransactionGraphql.TransactionClient.FindYearlyAmounts(ctx, &pb.FindYearTransactionStatus{
+			Year: int32(year),
+		})
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyAmounts")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearAmount(res)
+
+		r.TransactionGraphql.Cache.SetYearlyAmountsCache(ctx, year, so)
+
+		return so, nil
 	})
+}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+// FindMonthlyTransactionStatusSuccessByCardNumber is the resolver for the findMonthlyTransactionStatusSuccessByCardNumber field.
+func (r *queryResolver) FindMonthlyTransactionStatusSuccessByCardNumber(ctx context.Context, input model.FindMonthlyTransactionStatusCardNumber) (*model.APIResponseTransactionMonthStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransactionStatusSuccessByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransactionMonthStatusSuccess, error) {
+		year := int32(input.Year)
+		month := int32(input.Month)
+		cardNumber := input.CardNumber
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearAmount(res)
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	return so, nil
+		cachedData, found := r.TransactionGraphql.Cache.GetMonthTransactionStatusSuccessByCardCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyTransactionStatusCardNumber{
+			Year:       year,
+			Month:      month,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TransactionGraphql.TransactionClient.FindMonthlyTransactionStatusSuccessByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransactionStatusSuccessByCardNumber")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthStatusSuccess(res)
+
+		r.TransactionGraphql.Cache.SetMonthTransactionStatusSuccessByCardCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTransactionStatusSuccessByCardNumber is the resolver for the findYearlyTransactionStatusSuccessByCardNumber field.
+func (r *queryResolver) FindYearlyTransactionStatusSuccessByCardNumber(ctx context.Context, input model.FindYearTransactionStatusCardNumber) (*model.APIResponseTransactionYearStatusSuccess, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransactionStatusSuccessByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransactionYearStatusSuccess, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TransactionGraphql.Cache.GetYearTransactionStatusSuccessByCardCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearTransactionStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TransactionGraphql.TransactionClient.FindYearlyTransactionStatusSuccessByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransactionStatusSuccessByCardNumber")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearStatusSuccess(res)
+
+		r.TransactionGraphql.Cache.SetYearTransactionStatusSuccessByCardCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindMonthlyTransactionStatusFailedByCardNumber is the resolver for the findMonthlyTransactionStatusFailedByCardNumber field.
+func (r *queryResolver) FindMonthlyTransactionStatusFailedByCardNumber(ctx context.Context, input model.FindMonthlyTransactionStatusCardNumber) (*model.APIResponseTransactionMonthStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyTransactionStatusFailedByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransactionMonthStatusFailed, error) {
+		year := int32(input.Year)
+		month := int32(input.Month)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if month <= 0 || month > 12 {
+			return nil, errors.NewBadRequestError("invalid request: month must be between 1 and 12")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TransactionGraphql.Cache.GetMonthTransactionStatusFailedByCardCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindMonthlyTransactionStatusCardNumber{
+			Year:       year,
+			Month:      month,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TransactionGraphql.TransactionClient.FindMonthlyTransactionStatusFailedByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyTransactionStatusFailedByCardNumber")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthStatusFailed(res)
+
+		r.TransactionGraphql.Cache.SetMonthTransactionStatusFailedByCardCache(ctx, &input, so)
+
+		return so, nil
+	})
+}
+
+// FindYearlyTransactionStatusFailedByCardNumber is the resolver for the findYearlyTransactionStatusFailedByCardNumber field.
+func (r *queryResolver) FindYearlyTransactionStatusFailedByCardNumber(ctx context.Context, input model.FindYearTransactionStatusCardNumber) (*model.APIResponseTransactionYearStatusFailed, error) {
+	return ResolverHandle(r.ResolverHandle, "FindYearlyTransactionStatusFailedByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransactionYearStatusFailed, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
+
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
+
+		cachedData, found := r.TransactionGraphql.Cache.GetYearTransactionStatusFailedByCardCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
+
+		reqService := &pb.FindYearTransactionStatusCardNumber{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
+
+		res, err := r.TransactionGraphql.TransactionClient.FindYearlyTransactionStatusFailedByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyTransactionStatusFailedByCardNumber")
+		}
+
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearStatusFailed(res)
+
+		r.TransactionGraphql.Cache.SetYearTransactionStatusFailedByCardCache(ctx, &input, so)
+
+		return so, nil
+	})
 }
 
 // FindMonthlyPaymentMethodsByCardNumber is the resolver for the findMonthlyPaymentMethodsByCardNumber field.
 func (r *queryResolver) FindMonthlyPaymentMethodsByCardNumber(ctx context.Context, input model.FindByYearCardNumberTransactionRequest) (*model.APIResponseTransactionMonthMethod, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyPaymentMethodsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransactionMonthMethod, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	if cardNumber == "" {
-		return nil, transaction_errors.ErrGraphqlInvalidCardNumber
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetMonthlyPaymentMethodsByCardCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	reqService := &pb.FindByYearCardNumberTransactionRequest{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
+		reqService := &pb.FindByYearCardNumberTransactionRequest{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindMonthlyPaymentMethodsByCardNumber(ctx, reqService)
+		res, err := r.TransactionGraphql.TransactionClient.FindMonthlyPaymentMethodsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyPaymentMethodsByCardNumber")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthMethod(res)
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthMethod(res)
+		r.TransactionGraphql.Cache.SetMonthlyPaymentMethodsByCardCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindYearlyPaymentMethodsByCardNumber is the resolver for the findYearlyPaymentMethodsByCardNumber field.
 func (r *queryResolver) FindYearlyPaymentMethodsByCardNumber(ctx context.Context, input model.FindByYearCardNumberTransactionRequest) (*model.APIResponseTransactionYearMethod, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindYearlyPaymentMethodsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransactionYearMethod, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	if cardNumber == "" {
-		return nil, transaction_errors.ErrGraphqlInvalidCardNumber
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetYearlyPaymentMethodsByCardCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	reqService := &pb.FindByYearCardNumberTransactionRequest{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
+		reqService := &pb.FindByYearCardNumberTransactionRequest{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindYearlyPaymentMethodsByCardNumber(ctx, reqService)
+		res, err := r.TransactionGraphql.TransactionClient.FindYearlyPaymentMethodsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyPaymentMethodsByCardNumber")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearMethod(res)
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearMethod(res)
+		r.TransactionGraphql.Cache.SetYearlyPaymentMethodsByCardCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindMonthlyAmountsByCardNumber is the resolver for the findMonthlyAmountsByCardNumber field.
 func (r *queryResolver) FindMonthlyAmountsByCardNumber(ctx context.Context, input model.FindByYearCardNumberTransactionRequest) (*model.APIResponseTransactionMonthAmount, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindMonthlyAmountsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransactionMonthAmount, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	if cardNumber == "" {
-		return nil, transaction_errors.ErrGraphqlInvalidCardNumber
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetMonthlyAmountsByCardCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	reqService := &pb.FindByYearCardNumberTransactionRequest{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
+		reqService := &pb.FindByYearCardNumberTransactionRequest{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindMonthlyAmountsByCardNumber(ctx, reqService)
+		res, err := r.TransactionGraphql.TransactionClient.FindMonthlyAmountsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindMonthlyAmountsByCardNumber")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthAmount(res)
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionMonthAmount(res)
+		r.TransactionGraphql.Cache.SetMonthlyAmountsByCardCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }
 
 // FindYearlyAmountsByCardNumber is the resolver for the findYearlyAmountsByCardNumber field.
 func (r *queryResolver) FindYearlyAmountsByCardNumber(ctx context.Context, input model.FindByYearCardNumberTransactionRequest) (*model.APIResponseTransactionYearAmount, error) {
-	year := int32(input.Year)
-	cardNumber := input.CardNumber
+	return ResolverHandle(r.ResolverHandle, "FindYearlyAmountsByCardNumber", ctx, func(ctx context.Context) (*model.APIResponseTransactionYearAmount, error) {
+		year := int32(input.Year)
+		cardNumber := input.CardNumber
 
-	if year <= 0 {
-		return nil, transaction_errors.ErrGraphqlInvalidYear
-	}
+		if year <= 0 {
+			return nil, errors.NewBadRequestError("invalid request: year must be greater than zero")
+		}
+		if cardNumber == "" {
+			return nil, errors.NewBadRequestError("invalid request: card number cannot be empty")
+		}
 
-	if cardNumber == "" {
-		return nil, transaction_errors.ErrGraphqlInvalidCardNumber
-	}
+		cachedData, found := r.TransactionGraphql.Cache.GetYearlyAmountsByCardCache(ctx, &input)
+		if found {
+			return cachedData, nil
+		}
 
-	reqService := &pb.FindByYearCardNumberTransactionRequest{
-		Year:       year,
-		CardNumber: cardNumber,
-	}
+		reqService := &pb.FindByYearCardNumberTransactionRequest{
+			Year:       year,
+			CardNumber: cardNumber,
+		}
 
-	res, err := r.TransactionGraphql.TransactionClient.FindYearlyAmountsByCardNumber(ctx, reqService)
+		res, err := r.TransactionGraphql.TransactionClient.FindYearlyAmountsByCardNumber(ctx, reqService)
+		if err != nil {
+			return nil, r.handleGraphQLError(err, "FindYearlyAmountsByCardNumber")
+		}
 
-	if err != nil {
-		return nil, response.ToGraphqlErrorFromErrorResponse(err)
-	}
+		so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearAmount(res)
 
-	so := r.TransactionGraphql.Mapping.ToGraphqlResponseTransactionYearAmount(res)
+		r.TransactionGraphql.Cache.SetYearlyAmountsByCardCache(ctx, &input, so)
 
-	return so, nil
+		return so, nil
+	})
 }

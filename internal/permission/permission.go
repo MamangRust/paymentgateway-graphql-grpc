@@ -1,15 +1,15 @@
 package permission
 
 import (
+	"context"
 	"errors"
 
 	"github.com/MamangRust/paymentgateway-graphql-grpc/internal/pb"
-	"golang.org/x/net/context"
 )
 
 type Permission interface {
-	HasRole(userID int, allowedRoles ...string) (bool, error)
-	ValidateApiKey(apiKey string) (bool, error)
+	HasRole(ctx context.Context, userID int, allowedRoles ...string) (bool, error)
+	ValidateApiKey(ctx context.Context, apiKey string) (bool, error)
 }
 
 type permission struct {
@@ -18,16 +18,15 @@ type permission struct {
 	merchantService pb.MerchantServiceClient
 }
 
-func NewPermission(ctx context.Context, roleService pb.RoleServiceClient, merchantService pb.MerchantServiceClient) *permission {
+func NewPermission(roleService pb.RoleServiceClient, merchantService pb.MerchantServiceClient) *permission {
 	return &permission{
-		ctx:             ctx,
 		roleService:     roleService,
 		merchantService: merchantService,
 	}
 }
 
-func (s *permission) HasRole(userID int, allowedRoles ...string) (bool, error) {
-	roleResponse, errResp := s.roleService.FindByUserId(s.ctx, &pb.FindByIdUserRoleRequest{
+func (s *permission) HasRole(ctx context.Context, userID int, allowedRoles ...string) (bool, error) {
+	roleResponse, errResp := s.roleService.FindByUserId(ctx, &pb.FindByIdUserRoleRequest{
 		UserId: int32(userID),
 	})
 	if errResp != nil {
@@ -44,12 +43,12 @@ func (s *permission) HasRole(userID int, allowedRoles ...string) (bool, error) {
 	return false, nil
 }
 
-func (p *permission) ValidateApiKey(apiKey string) (bool, error) {
+func (p *permission) ValidateApiKey(ctx context.Context, apiKey string) (bool, error) {
 	if apiKey == "" {
 		return false, errors.New("missing API key")
 	}
 
-	_, err := p.merchantService.FindByApiKey(p.ctx, &pb.FindByApiKeyRequest{
+	_, err := p.merchantService.FindByApiKey(ctx, &pb.FindByApiKeyRequest{
 		ApiKey: apiKey,
 	})
 	if err != nil {
